@@ -1,0 +1,144 @@
+import { useSignal } from "@preact/signals";
+import type { Look } from "./look";
+import { inDraft, type Data, type Made, type Product } from "./parts";
+import type { Automatic, Origin, State } from "./records";
+
+export interface Good extends Product {
+  handle: string;
+  type: string;
+  created: number;
+  collections: { id: string; title: string }[];
+}
+
+export interface Store extends Data {
+  products: Good[];
+  files: Made[];
+  automatic: Automatic;
+}
+
+export interface Entry {
+  id: string;
+  handle: string;
+  product: string;
+  before: string;
+  state: State;
+  origin: Origin;
+  look: string;
+  problem: string;
+  image: Made | null;
+}
+
+export interface Shot {
+  product: Good;
+  photo: string;
+}
+
+async function call(name: "start" | "add" | "drop" | "automatic", body: object) {
+  const reply = await fetch(shopify.route(`/imagenhub/api/${name}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw new Error(data.error ?? `The request failed (${reply.status}).`);
+  return data;
+}
+
+const newHandle = () => crypto.randomUUID().toLowerCase();
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function useQueue(saved: Entry[], store: Store) {
+  const draft = inDraft();
+  const samples = useSignal<Entry[]>([]);
+  const rule = useSignal<Automatic>(store.automatic);
+
+  const change = (handle: string, next: Partial<Entry>) => {
+    samples.value = samples.value.map((entry) => (entry.handle === handle ? { ...entry, ...next } : entry));
+  };
+
+  const sampleFor = (entry: Entry): Made => {
+    const good = store.products.find((product) => product.id === entry.product);
+    const scene = store.files.find((file) => file.url.includes(`/scene-${good?.handle}`));
+    const other = good?.photos.find((photo) => photo !== entry.before);
+    return scene ?? { id: "", url: other ?? entry.before };
+  };
+
+  async function pretend(entries: Entry[]) {
+    const line = [...entries];
+    await Promise.all(
+      Array.from({ length: 8 }, async (_, index) => {
+        await pause(index * 90);
+        for (let entry = line.shift(); entry; entry = line.shift()) {
+          change(entry.handle, { state: "making" });
+          await pause(1400 + Math.random() * 1600);
+          change(entry.handle, { state: "ready", image: sampleFor(entry) });
+        }
+      }),
+    );
+  }
+
+  const fresh = (shot: Shot, look: Look, origin: Origin): Entry => {
+    const handle = newHandle();
+    return {
+      id: handle,
+      handle,
+      product: shot.product.id,
+      before: shot.photo,
+      state: "waiting",
+      origin,
+      look: JSON.stringify(look),
+      problem: "",
+      image: null,
+    };
+  };
+
+  const send = (entries: Entry[], look: Look) =>
+    call("start", {
+      look,
+      items: entries.map(({ handle, product, before, origin }) => ({ handle, product, before, origin })),
+    });
+
+  return {
+    entries: draft ? samples.value : saved,
+    automatic: draft ? rule.value : store.automatic,
+
+    async start(shots: Shot[], look: Look) {
+      const entries = shots.map((shot) => fresh(shot, look, "bulk"));
+      if (!draft) return void (await send(entries, look));
+      samples.value = [...entries, ...samples.value];
+      pretend(entries);
+    },
+
+    async again(entry: Entry) {
+      if (!draft) return void (await send([entry], JSON.parse(entry.look)));
+      change(entry.handle, { state: "waiting", image: null, problem: "" });
+      pretend([entry]);
+    },
+
+    async add(entries: Entry[]) {
+      if (!draft) return void (await call("add", { handles: entries.map((entry) => entry.handle) }));
+      await pause(900);
+      entries.forEach((entry) => change(entry.handle, { state: "added" }));
+    },
+
+    async drop(entries: Entry[]) {
+      if (entries.length === 0) return;
+      if (!draft) return void (await call("drop", { handles: entries.map((entry) => entry.handle) }));
+      samples.value = samples.value.filter((entry) => !entries.includes(entry));
+    },
+
+    async setAutomatic(next: Automatic) {
+      if (!draft) return void (await call("automatic", next));
+      rule.value = next;
+      const newest = store.products[0];
+      if (!next.on || !next.look || !newest?.photos[0]) return;
+      await pause(3000);
+      const entry = fresh({ product: newest, photo: newest.photos[0] }, next.look, "new");
+      samples.value = [entry, ...samples.value];
+      pretend([entry]);
+    },
+  };
+}
+
+export type Queue = ReturnType<typeof useQueue>;

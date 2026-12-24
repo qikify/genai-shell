@@ -38,6 +38,9 @@ export const inDraft = () => shopify.route("/imagenhub").includes("/drafts/");
 
 export const credits = (count: number) => (count === 1 ? "1 credit" : `${count} credits`);
 
+export const sized = (url: string, width: number) =>
+  url.startsWith("https://cdn.shopify.com/") ? `${url}${url.includes("?") ? "&" : "?"}width=${width}` : url;
+
 export const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function call(name: "generate" | "attach", body: object) {

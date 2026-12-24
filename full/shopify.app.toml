@@ -1,0 +1,69 @@
+resource_prefix = "imgh"
+
+[access_scopes]
+scopes = "read_products,write_products,read_files,write_files,read_metaobjects,write_metaobjects"
+
+[nav]
+label = "ImagenHub"
+icon = "image"
+
+[events]
+api_version = "2026-10"
+
+[[events.subscription]]
+handle = "new-product"
+topic = "Product"
+actions = ["create"]
+uri = "/api/arrived"
+query = """
+query ($productId: ID!) {
+  product(id: $productId) { id title productType }
+}
+"""
+
+[shop.metafields.app.imgh-automatic]
+type = "json"
+name = "New products"
+
+[shop.metafields.app.imgh-claimed]
+type = "json"
+name = "New products taken"
+
+[metaobjects.app.imgh-image]
+name = "ImagenHub image"
+description = "An image made from a product's photo, waiting for a yes or added to the product."
+
+[metaobjects.app.imgh-image.fields.product]
+type = "product_reference"
+name = "Product"
+required = true
+
+[metaobjects.app.imgh-image.fields.before]
+type = "url"
+name = "Photo"
+required = true
+
+[metaobjects.app.imgh-image.fields.image]
+type = "file_reference"
+name = "Image"
+
+[metaobjects.app.imgh-image.fields.state]
+type = "single_line_text_field"
+name = "State"
+required = true
+capabilities = { admin_filterable = true }
+
+[metaobjects.app.imgh-image.fields.origin]
+type = "single_line_text_field"
+name = "Origin"
+required = true
+capabilities = { admin_filterable = true }
+
+[metaobjects.app.imgh-image.fields.look]
+type = "json"
+name = "Look"
+required = true
+
+[metaobjects.app.imgh-image.fields.problem]
+type = "single_line_text_field"
+name = "Problem"
