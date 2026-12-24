@@ -8,8 +8,13 @@ This app makes images, edits product photos and removes their background with th
 - `view.tsx`: loads the products and the images made earlier, then shows `page.tsx`.
 - `parts.tsx`: pieces the screen uses, such as the upload box, the pickers, and the calls to the two functions.
 - `models.ts`: every model with its settings and credits, for the screen and the function alike.
-- `api/generate/function.ts`: calls ImagenHub and saves the image in Files.
+- `imagenhub.ts`: the calls to ImagenHub and to Files, for every function that makes an image.
+- `api/generate/function.ts`: makes one image while the page waits.
 - `api/attach/function.ts`: adds a saved image to a product.
+
+If `bulk.tsx` is here, this is the Full template. Read `BULK.md` too: it covers many products at once and new products.
+
+Keep the `client_id` and `resource_prefix` lines in `shopify.app.toml` as they are.
 
 ## Calling ImagenHub
 
@@ -65,5 +70,5 @@ An uploaded photo reaches the page only once Shopify has saved it, so the page m
 ## Errors to show the merchant
 
 - 401: the key is wrong.
-- 403 `insufficient-credits`: the ImagenHub account has no credits left.
+- 403 `insufficient-credits`: the ImagenHub account or the key has no credits left.
 - 422: an input is wrong. Show the reply's `message`.
