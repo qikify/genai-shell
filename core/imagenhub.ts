@@ -120,8 +120,10 @@ export async function runModel(key: string, order: Order): Promise<string> {
 }
 
 export async function saveImage(url: string, alt: string): Promise<string> {
+  const ending = new URL(url).pathname.match(/\.(png|jpe?g|webp)$/i)?.[0].toLowerCase();
+  const filename = ending && `imagenhub-${crypto.randomUUID()}${ending}`;
   const { fileCreate } = await shopify.graphql(SAVE, {
-    files: [{ originalSource: url, contentType: "IMAGE", alt: alt.slice(0, 200) }],
+    files: [{ originalSource: url, contentType: "IMAGE", alt: alt.slice(0, 200), filename }],
   });
   const refused = fileCreate.userErrors[0];
   if (refused) throw new Refused(refused.message, 422);

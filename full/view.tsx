@@ -17,7 +17,7 @@ const STORE = `
         collections(first: 5) { nodes { id title } }
       }
     }
-    files(first: 50, sortKey: CREATED_AT, reverse: true, query: "media_type:IMAGE") {
+    files(first: 50, sortKey: CREATED_AT, reverse: true, query: "media_type:IMAGE AND filename:imagenhub*") {
       nodes { id ... on MediaImage { image { url } } }
     }
     shop { automatic: metafield(namespace: "$app", key: "imgh-automatic") { value } }
@@ -44,7 +44,7 @@ const QUEUE = `
   }
 `;
 
-const MADE_HERE = /\/files\/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/;
+const MADE_HERE = /\/files\/imagenhub-/;
 
 export async function loader() {
   const [store, queue] = await Promise.all([shopify.query(STORE), shopify.query(QUEUE)]);

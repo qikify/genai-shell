@@ -11,13 +11,11 @@ const STORE = `
         media(first: 12) { nodes { id preview { image { url } } } }
       }
     }
-    files(first: 50, sortKey: CREATED_AT, reverse: true, query: "media_type:IMAGE") {
+    files(first: 12, sortKey: CREATED_AT, reverse: true, query: "media_type:IMAGE AND filename:imagenhub*") {
       nodes { id ... on MediaImage { image { url } } }
     }
   }
 `;
-
-const MADE_HERE = /\/files\/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/;
 
 export async function loader(): Promise<Data> {
   const reply = await shopify.query(STORE);
@@ -32,12 +30,9 @@ export async function loader(): Promise<Data> {
       photos: node.media.nodes.flatMap((entry) => entry.preview?.image?.url ?? []),
     }),
   );
-  const earlier = reply.data
-    .value!.files.nodes.flatMap((node) =>
-      "image" in node && node.image ? { id: node.id, url: node.image.url } : [],
-    )
-    .filter((image) => MADE_HERE.test(image.url))
-    .slice(0, 12);
+  const earlier = reply.data.value!.files.nodes.flatMap((node) =>
+    "image" in node && node.image ? { id: node.id, url: node.image.url } : [],
+  );
   return { products, earlier };
 }
 
