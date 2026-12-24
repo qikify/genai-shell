@@ -5,6 +5,7 @@ The page opens on three steps: choose products, set one look and try it on 3, th
 ## Files
 
 - `page.tsx`: switches between `bulk.tsx` (many products) and `single.tsx` (one image).
+- `goods.tsx`: finds products in the store, a page of 60 at a time, with the search field and **Show more**. Both forms use it.
 - `look.tsx`: the model, prompt and settings, shared by both.
 - `queue.ts`: the images being made. It calls the functions below, or plays samples in a draft.
 - `records.ts`: the stored entry, the limits, and `wordsFor`, which writes the prompt for each product.
@@ -29,5 +30,7 @@ Each image is one metaobject of the type `$app:imgh-image`, with `product`, `bef
 - `arrived` writes each product into the `imgh-claimed` shop metafield with `compareDigest` before it makes an image. This holds the daily limit when many products arrive together, and stops a repeated event from paying twice.
 - The limits are in `records.ts`: `MOST_AT_ONCE` is 100 photos in one go, `MOST_A_DAY` is 50 new products a day.
 - An error that a retry cannot fix becomes a `PermanentError`, so no credits go to a second try.
-
-The page reads the 60 newest products.
+- Ask the store for products through `useGoods`. Its search, the collections and **Added this week** go into the `query` of `products`, so they reach every product. Shopify cannot search by the number of photos, so **Only one photo** reads up to 5 pages at a time and keeps the ones that match.
+- Every saved image is named `imagenhub-...` by `saveImage`. **Images you made** and **Has a new image** go by that name.
+- Keep the chosen products themselves, not their ids: a chosen product may not be on the list any more after a new search.
+- The page reads the 200 newest entries, and up to 200 older ones that are not added yet.

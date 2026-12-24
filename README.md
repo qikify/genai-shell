@@ -3,7 +3,7 @@
 An app for Shopify Shell that makes product images with ImagenHub. You look at each image first, then add it to its product. It comes as two templates:
 
 - **Trial**: one photo at a time, in three steps. Choose a photo, remove its background or put it in a new scene, and see before and after.
-- **Full**: many products at once. Choose products or a collection, set one look, try it on 3, then make the rest. You can close the page while it works. Review the images and add them all, each to its own product. A switch does the same for every new product, and those images wait for your approval. A second form makes a single image from up to 6 photos or none.
+- **Full**: many products at once. Search your products or pick a collection, set one look, try it on 3, then make the rest. You can close the page while it works. Review the images and add them all, each to its own product. A switch does the same for every new product, and those images wait for your approval. A second form makes a single image from up to 6 photos or none.
 
 ## Put it in a store
 
