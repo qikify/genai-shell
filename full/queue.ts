@@ -1,18 +1,16 @@
 import { useSignal } from "@preact/signals";
+import { useRef } from "preact/hooks";
+import type { Good, GoodsPage } from "./goods";
 import type { Look } from "./look";
-import { inDraft, type Data, type Made, type Product } from "./parts";
-import type { Automatic, Origin, State } from "./records";
-
-export interface Good extends Product {
-  handle: string;
-  type: string;
-  created: number;
-  collections: { id: string; title: string }[];
-}
+import { inDraft, type Data, type Made } from "./parts";
+import { MOST_AT_ONCE, type Automatic, type Origin, type State } from "./records";
 
 export interface Store extends Data {
+  shelf: GoodsPage;
   products: Good[];
-  files: Made[];
+  all: string;
+  week: string;
+  collections: { id: string; title: string; amount: string }[];
   automatic: Automatic;
 }
 
@@ -20,6 +18,7 @@ export interface Entry {
   id: string;
   handle: string;
   product: string;
+  title: string;
   before: string;
   state: State;
   origin: Origin;
@@ -52,16 +51,16 @@ export function useQueue(saved: Entry[], store: Store) {
   const draft = inDraft();
   const samples = useSignal<Entry[]>([]);
   const rule = useSignal<Automatic>(store.automatic);
+  const used = useRef(new Map<string, Good>());
 
   const change = (handle: string, next: Partial<Entry>) => {
     samples.value = samples.value.map((entry) => (entry.handle === handle ? { ...entry, ...next } : entry));
   };
 
   const sampleFor = (entry: Entry): Made => {
-    const good = store.products.find((product) => product.id === entry.product);
-    const scene = store.files.find((file) => file.url.includes(`/scene-${good?.handle}`));
+    const good = used.current.get(entry.product);
     const other = good?.photos.find((photo) => photo !== entry.before);
-    return scene ?? { id: "", url: other ?? entry.before };
+    return { id: "", url: other ?? entry.before };
   };
 
   async function pretend(entries: Entry[]) {
@@ -80,10 +79,12 @@ export function useQueue(saved: Entry[], store: Store) {
 
   const fresh = (shot: Shot, look: Look, origin: Origin): Entry => {
     const handle = newHandle();
+    used.current.set(shot.product.id, shot.product);
     return {
       id: handle,
       handle,
       product: shot.product.id,
+      title: shot.product.title,
       before: shot.photo,
       state: "waiting",
       origin,
@@ -117,7 +118,13 @@ export function useQueue(saved: Entry[], store: Store) {
     },
 
     async add(entries: Entry[]) {
-      if (!draft) return void (await call("add", { handles: entries.map((entry) => entry.handle) }));
+      if (!draft) {
+        for (let from = 0; from < entries.length; from += MOST_AT_ONCE) {
+          const handles = entries.slice(from, from + MOST_AT_ONCE).map((entry) => entry.handle);
+          await call("add", { handles });
+        }
+        return;
+      }
       await pause(900);
       entries.forEach((entry) => change(entry.handle, { state: "added" }));
     },

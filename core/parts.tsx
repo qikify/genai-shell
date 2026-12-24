@@ -1,4 +1,5 @@
 import { useSignal } from "@preact/signals";
+import type { ComponentChildren } from "preact";
 import type { Choices } from "./models";
 
 export interface Product {
@@ -211,15 +212,18 @@ function Rows({
   id,
   rows,
   value,
+  head,
   onPick,
 }: {
   id: string;
   rows: Row[];
   value: string;
+  head?: ComponentChildren;
   onPick: (value: string) => void;
 }) {
   return (
     <s-popover id={id} inlineSize="340px">
+      {head && <div class="head">{head}</div>}
       <div class="rows">
         {rows.map((row) => (
           <s-clickable
@@ -288,15 +292,18 @@ export function Picker({
   label,
   rows,
   value,
+  current = rows.find((row) => row.value === value),
+  head,
   onPick,
 }: {
   id: string;
   label: string;
   rows: Row[];
   value: string;
+  current?: Row;
+  head?: ComponentChildren;
   onPick: (value: string) => void;
 }) {
-  const current = rows.find((row) => row.value === value);
   return (
     <div class="grow">
       <s-clickable
@@ -313,18 +320,26 @@ export function Picker({
           <s-icon type="chevron-down" />
         </span>
       </s-clickable>
-      <Rows id={id} rows={rows} value={value} onPick={onPick} />
+      <Rows id={id} rows={rows} value={value} head={head} onPick={onPick} />
     </div>
   );
 }
 
+const rowOf = (product: Product): Row => ({
+  value: product.id,
+  title: product.title,
+  image: product.photos[0],
+});
+
 export function ProductPicker({
   products,
   value,
+  head,
   onPick,
 }: {
   products: Product[];
   value: Product | null;
+  head?: ComponentChildren;
   onPick: (product: Product | null) => void;
 }) {
   return (
@@ -332,7 +347,9 @@ export function ProductPicker({
       id="products"
       label="Choose a product"
       value={value?.id ?? ""}
-      rows={products.map((entry) => ({ value: entry.id, title: entry.title, image: entry.photos[0] }))}
+      rows={products.map(rowOf)}
+      current={value ? rowOf(value) : undefined}
+      head={head}
       onPick={(id) => onPick(products.find((entry) => entry.id === id) ?? null)}
     />
   );

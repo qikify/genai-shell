@@ -232,6 +232,10 @@
   min-inline-size: 0;
 }
 
+.head {
+  padding: 10px 10px 4px;
+}
+
 .rows {
   display: flex;
   flex-direction: column;

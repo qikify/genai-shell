@@ -4,6 +4,16 @@
   gap: 18px 14px;
 }
 
+.goods[aria-busy="true"] {
+  opacity: 0.5;
+}
+
+.more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
 .good {
   display: flex;
   flex-direction: column;
@@ -15,6 +25,11 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.good:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .shot {
@@ -32,7 +47,7 @@
   object-fit: cover;
 }
 
-.good:hover .shot,
+.good:not(:disabled):hover .shot,
 .good:focus-visible .shot {
   outline: 2px solid color-mix(in srgb, currentColor 35%, transparent);
   outline-offset: 2px;
@@ -104,7 +119,8 @@
 .stay {
   position: sticky;
   inset-block-end: 0;
-  padding-block: 14px;
+  margin-inline: -4px;
+  padding: 14px 4px;
   border-block-start: 1px solid color-mix(in srgb, currentColor 10%, transparent);
   background: var(--p-color-bg-surface, Canvas);
 }

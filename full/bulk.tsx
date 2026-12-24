@@ -1,9 +1,20 @@
 import { useSignal } from "@preact/signals";
+import {
+  EVERY,
+  Find,
+  inCollection,
+  madeHere,
+  More,
+  thisWeek,
+  useGoods,
+  type Good,
+  type Group,
+} from "./goods";
 import { FIRST_LOOK, LookForm, modelOf, priceOf, type Look } from "./look";
 import { MODELS } from "./models";
-import { credits, inDraft, Picker, Picture, reason, SettingRow, sized, type Row } from "./parts";
-import { useQueue, type Entry, type Good, type Queue, type Shot, type Store } from "./queue";
-import type { Automatic } from "./records";
+import { credits, inDraft, Picker, Picture, reason, SettingRow, sized } from "./parts";
+import { useQueue, type Entry, type Queue, type Shot, type Store } from "./queue";
+import { MOST_AT_ONCE, type Automatic } from "./records";
 
 const STEPS = [
   { step: 1, label: "Products" },
@@ -12,10 +23,16 @@ const STEPS = [
 ];
 
 const TRIES = 3;
-const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 const images = (count: number) => (count === 1 ? "1 image" : `${count} images`);
 const goods = (count: number) => (count === 1 ? "1 product" : `${count} products`);
+
+const ONE_PHOTO: Group = {
+  value: "one",
+  title: "Only one photo",
+  search: "",
+  match: (good) => good.photos.length === 1,
+};
 
 const isWorking = (entry: Entry) => entry.state === "waiting" || entry.state === "making";
 
@@ -89,17 +106,20 @@ export default function Bulk({
   onSingle: () => void;
 }) {
   const queue = useQueue(saved, store);
-  const products = store.products.filter((good) => good.photos.length > 0);
   const step = useSignal(
     queue.entries.some((entry) => entry.origin === "bulk" && entry.state !== "added") ? 3 : 1,
   );
-  const show = useSignal(products.some((good) => good.photos.length === 1) ? "one" : "all");
-  const chosen = useSignal<string[]>([]);
+  const chosen = useSignal<Good[]>([]);
   const look = useSignal<Look>(lastLook(queue.entries));
   const every = useSignal(false);
   const busy = useSignal<"" | "start" | "add" | "other">("");
   const added = useSignal(0);
   const problem = useSignal("");
+  const shelf = useGoods(
+    store.shelf,
+    store.products.some(ONE_PHOTO.match) ? ONE_PHOTO : EVERY,
+    (message) => (problem.value = message),
+  );
 
   const open = queue.entries.filter((entry) => entry.state !== "added");
   const done = new Set(
@@ -107,26 +127,24 @@ export default function Bulk({
   );
   const arrived = open.filter((entry) => entry.origin === "new" && entry.state === "ready");
 
-  const collections = [...new Map(products.flatMap((good) => good.collections.map((c) => [c.id, c.title])))];
-  const filters: { value: string; title: string; match: (good: Good) => boolean }[] = [
-    { value: "all", title: "All products", match: () => true },
-    { value: "one", title: "Only one photo", match: (good) => good.photos.length === 1 },
-    { value: "week", title: "Added this week", match: (good) => Date.now() - good.created < WEEK },
-    ...collections.map(([id, title]) => ({
+  const groups: Group[] = [
+    { ...EVERY, end: store.all },
+    ONE_PHOTO,
+    { ...EVERY, value: "week", title: "Added this week", end: store.week, search: thisWeek() },
+    ...store.collections.map(({ id, title, amount }) => ({
+      ...EVERY,
       value: id,
       title,
-      match: (good: Good) => good.collections.some((entry) => entry.id === id),
+      end: amount,
+      search: inCollection(id),
     })),
   ];
-  const filterRows: Row[] = filters.map(({ value, title, match }) => ({
-    value,
-    title,
-    end: String(products.filter(match).length),
-  }));
-  const shown = products.filter((filters.find((entry) => entry.value === show.value) ?? filters[0]).match);
-  const allShown = shown.length > 0 && shown.every((good) => chosen.value.includes(good.id));
+  const { shown } = shelf;
 
-  const picked = products.filter((good) => chosen.value.includes(good.id));
+  const picked = chosen.value;
+  const isChosen = (good: Good) => picked.some((entry) => entry.id === good.id);
+  const full = picked.length >= MOST_AT_ONCE;
+  const allShown = shown.length > 0 && (shown.every(isChosen) || (full && shown.some(isChosen)));
   const several = picked.some((good) => good.photos.length > 1);
   const shotsOf = (good: Good): Shot[] =>
     (every.value ? good.photos : good.photos.slice(0, 1)).map((photo) => ({ product: good, photo }));
@@ -143,21 +161,18 @@ export default function Bulk({
   const trying = trials.some((shot) => ["waiting", "making"].includes(made(shot)?.state ?? ""));
   const rest = shots.filter((shot) => !made(shot));
   const few = shots.length <= TRIES;
+  const tooMany = rest.length > MOST_AT_ONCE;
 
   const working = open.filter(isWorking);
   const ready = open.filter((entry) => entry.state === "ready");
   const failed = open.filter((entry) => entry.state === "failed").length;
 
-  const toggle = (id: string) =>
-    (chosen.value = chosen.value.includes(id)
-      ? chosen.value.filter((entry) => entry !== id)
-      : [...chosen.value, id]);
+  const toggle = (good: Good) =>
+    (chosen.value = isChosen(good) ? picked.filter((entry) => entry.id !== good.id) : [...picked, good]);
 
   const toggleShown = () => {
-    const ids = shown.map((good) => good.id);
-    chosen.value = allShown
-      ? chosen.value.filter((id) => !ids.includes(id))
-      : [...new Set([...chosen.value, ...ids])];
+    const others = picked.filter((entry) => !shown.some((good) => good.id === entry.id));
+    chosen.value = allShown ? others : [...others, ...shown].slice(0, MOST_AT_ONCE);
   };
 
   async function run(name: "start" | "add" | "other", work: () => Promise<void>) {
@@ -242,27 +257,31 @@ export default function Bulk({
                 </div>
               )}
               <div class="use">
+                <div class="grow">
+                  <Find shelf={shelf} />
+                </div>
                 <Picker
                   id="show"
                   label="Show"
-                  value={show.value}
-                  rows={filterRows}
-                  onPick={(value) => (show.value = value)}
+                  value={shelf.group}
+                  rows={groups}
+                  onPick={(value) => shelf.show(groups.find((entry) => entry.value === value) ?? EVERY)}
                 />
-                <s-button onClick={toggleShown}>
-                  {allShown ? "Choose none" : `Choose all ${shown.length}`}
+                <s-button disabled={shelf.busy || shown.length === 0} onClick={toggleShown}>
+                  {allShown ? "Choose none" : shown.length > 1 ? `Choose all ${shown.length}` : "Choose all"}
                 </s-button>
               </div>
-              <div class="goods">
+              <div class="goods" aria-busy={shelf.busy ? "true" : undefined}>
                 {shown.map((good) => {
-                  const on = chosen.value.includes(good.id);
+                  const on = isChosen(good);
                   return (
                     <button
                       key={good.id}
                       type="button"
                       class="good"
                       aria-current={on ? "true" : undefined}
-                      onClick={() => toggle(good.id)}
+                      disabled={full && !on}
+                      onClick={() => toggle(good)}
                     >
                       <span class="shot">
                         <img src={sized(good.photos[0], 400)} alt="" loading="lazy" />
@@ -271,7 +290,7 @@ export default function Bulk({
                       <span class="grow">
                         {good.title}
                         <s-text color="subdued">
-                          {done.has(good.id)
+                          {done.has(good.id) || good.photos.some(madeHere)
                             ? "Has a new image"
                             : good.photos.length === 1
                               ? "1 photo"
@@ -282,12 +301,13 @@ export default function Bulk({
                   );
                 })}
               </div>
+              <More shelf={shelf} />
               {queue.automatic.on && <NewProducts queue={queue} look={look.value} onChange={setRule} />}
               <div class="foot stay">
                 <s-text color="subdued">
                   {picked.length === 0
                     ? "Choose the products to make images for"
-                    : `${goods(picked.length)} chosen`}
+                    : `${goods(picked.length)} chosen${full ? ", the most in one go" : ""}`}
                 </s-text>
                 <s-button variant="primary" disabled={picked.length === 0} onClick={() => go(2)}>
                   Next
@@ -323,7 +343,11 @@ export default function Bulk({
                 {few || tried ? (
                   <div class="foot">
                     <s-text color="subdued">
-                      {rest.length > 0 ? `About ${credits(price * rest.length)}` : "All made"}
+                      {tooMany
+                        ? `${rest.length} photos, ${MOST_AT_ONCE} at most in one go`
+                        : rest.length > 0
+                          ? `About ${credits(price * rest.length)}`
+                          : "All made"}
                     </s-text>
                     <span class="buttons">
                       {tried && (
@@ -333,7 +357,7 @@ export default function Bulk({
                       )}
                       <s-button
                         variant="primary"
-                        disabled={trying}
+                        disabled={trying || tooMany}
                         loading={busy.value === "start"}
                         onClick={makeAll}
                       >
@@ -407,7 +431,7 @@ export default function Bulk({
                         <Compare entry={entry} before={entry.before} wait="" />
                         <div class="row">
                           <span class="grow">
-                            {store.products.find((good) => good.id === entry.product)?.title}
+                            {entry.title}
                             {entry.origin === "new" && <s-text color="subdued">New product</s-text>}
                           </span>
                           <s-button

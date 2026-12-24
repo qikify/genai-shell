@@ -1,4 +1,6 @@
 import { useSignal } from "@preact/signals";
+import { useRef } from "preact/hooks";
+import { EVERY, Find, More, useGoods } from "./goods";
 import { FIRST_LOOK, LookForm, modelOf, priceOf, type Look } from "./look";
 import { MODELS, MOST_PHOTOS } from "./models";
 import {
@@ -12,13 +14,12 @@ import {
   reason,
   UploadBox,
   useUploads,
-  type Data,
   type Made,
   type Product,
 } from "./parts";
+import type { Store } from "./queue";
 
-export default function Single({ data, onLeave }: { data: Data; onLeave: () => void }) {
-  const { products } = data;
+export default function Single({ data, onLeave }: { data: Store; onLeave: () => void }) {
   const uploads = useUploads();
   const fresh = useSignal<Made[]>([]);
   const unlisted = fresh.value.filter((entry) => !data.earlier.some((old) => old.id === entry.id));
@@ -32,6 +33,8 @@ export default function Single({ data, onLeave }: { data: Data; onLeave: () => v
   const product = useSignal<Product | null>(null);
   const added = useSignal(false);
   const problem = useSignal("");
+  const shelf = useGoods(data.shelf, EVERY, (message) => (problem.value = message));
+  const owners = useRef(new Map<string, Product>());
 
   const model = modelOf(look.value);
   const used = model.prompt ? photos.value : photos.value.slice(0, 1);
@@ -68,9 +71,10 @@ export default function Single({ data, onLeave }: { data: Data; onLeave: () => v
     made.value = null;
     before.value = used[0] ?? "";
     busy.value = "make";
-    const from = products.find((entry) => entry.photos.includes(before.value));
+    const from =
+      owners.current.get(before.value) ?? data.products.find((entry) => entry.photos.includes(before.value));
     if (from) product.value = from;
-    const samples = (from ?? products.find((entry) => entry.photos.length > 0))?.photos ?? [];
+    const samples = (from ?? data.products.find((entry) => entry.photos.length > 0))?.photos ?? [];
     try {
       made.value = await makeImage(
         {
@@ -212,8 +216,9 @@ export default function Single({ data, onLeave }: { data: Data; onLeave: () => v
               {made.value && (
                 <div class="use">
                   <ProductPicker
-                    products={products}
+                    products={shelf.goods}
                     value={product.value}
+                    head={<Find shelf={shelf} />}
                     onPick={(entry) => (product.value = entry)}
                   />
                   <s-button
@@ -260,17 +265,20 @@ export default function Single({ data, onLeave }: { data: Data; onLeave: () => v
               onPick={toggle}
             />
           )}
-          {products
-            .filter((entry) => entry.photos.length > 0)
-            .map((entry) => (
-              <Photos
-                key={entry.id}
-                title={entry.title}
-                photos={entry.photos}
-                chosen={used}
-                onPick={toggle}
-              />
-            ))}
+          <Find shelf={shelf} />
+          {shelf.shown.map((entry) => (
+            <Photos
+              key={entry.id}
+              title={entry.title}
+              photos={entry.photos}
+              chosen={used}
+              onPick={(url) => {
+                owners.current.set(url, entry);
+                toggle(url);
+              }}
+            />
+          ))}
+          <More shelf={shelf} />
         </div>
         <s-button slot="primary-action" variant="primary" commandFor="photos" command="--hide">
           Done

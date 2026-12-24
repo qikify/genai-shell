@@ -1,23 +1,18 @@
+import { goodsOf, readGoods, thisWeek, type GoodsPage } from "./goods";
 import Page from "./page";
-import type { Entry, Good, Store } from "./queue";
+import type { Entry, Store } from "./queue";
 import type { Automatic, Origin, State } from "./records";
 import "./page.css";
 import "./bulk.css";
 
 const STORE = `
-  query Store {
-    products(first: 60, sortKey: CREATED_AT, reverse: true) {
-      nodes {
-        id
-        handle
-        title
-        productType
-        createdAt
-        media(first: 8) { nodes { preview { image { url } } } }
-        collections(first: 5) { nodes { id title } }
-      }
+  query Store($week: String) {
+    all: productsCount { count precision }
+    week: productsCount(query: $week) { count precision }
+    collections(first: 250, sortKey: TITLE) {
+      nodes { id title productsCount }
     }
-    files(first: 50, sortKey: CREATED_AT, reverse: true, query: "media_type:IMAGE AND filename:imagenhub*") {
+    files(first: 12, sortKey: CREATED_AT, reverse: true, query: "media_type:IMAGE AND filename:imagenhub*") {
       nodes { id ... on MediaImage { image { url } } }
     }
     shop { automatic: metafield(namespace: "$app", key: "imgh-automatic") { value } }
@@ -25,12 +20,12 @@ const STORE = `
 `;
 
 const QUEUE = `
-  query Queue {
-    metaobjects(type: "$app:imgh-image", first: 200, reverse: true) {
+  query Queue($search: String) {
+    metaobjects(type: "$app:imgh-image", first: 200, reverse: true, query: $search) {
       nodes {
         id
         handle
-        product: field(key: "product") { value }
+        product: field(key: "product") { value reference { ... on Product { title } } }
         before: field(key: "before") { value }
         state: field(key: "state") { value }
         origin: field(key: "origin") { value }
@@ -44,40 +39,46 @@ const QUEUE = `
   }
 `;
 
-const MADE_HERE = /\/files\/imagenhub-/;
-
 export async function loader() {
-  const [store, queue] = await Promise.all([shopify.query(STORE), shopify.query(QUEUE)]);
-  return { store, queue };
+  const [store, shelf, newest, open] = await Promise.all([
+    shopify.query(STORE, { variables: { week: thisWeek() } }),
+    readGoods(""),
+    shopify.query(QUEUE, { variables: { search: "" } }),
+    shopify.query(QUEUE, { variables: { search: "NOT fields.state:added" } }),
+  ]);
+  return { store, shelf, newest, open };
 }
 
-function readStore(value: any): Store {
-  const products: Good[] = value.products.nodes.map((node: any) => ({
-    id: node.id,
-    handle: node.handle,
-    title: node.title,
-    type: node.productType,
-    created: Date.parse(node.createdAt),
-    photos: node.media.nodes.flatMap((entry: any) => entry.preview?.image?.url ?? []),
-    collections: node.collections.nodes,
-  }));
-  const files = value.files.nodes.flatMap((node: any) =>
-    node.image ? [{ id: node.id, url: node.image.url }] : [],
-  );
+const amount = (total: any): string =>
+  total ? `${total.count.toLocaleString("en")}${total.precision === "AT_LEAST" ? "+" : ""}` : "";
+
+function readStore(value: any, shelf: GoodsPage): Store {
   const automatic: Automatic = JSON.parse(value.shop.automatic?.value ?? '{"on":false,"look":null}');
   return {
-    products,
-    earlier: files.filter((image: { url: string }) => MADE_HERE.test(image.url)).slice(0, 12),
-    files,
+    shelf,
+    products: goodsOf(shelf),
+    all: amount(value.all),
+    week: amount(value.week),
+    collections: value.collections.nodes
+      .filter((node: any) => node.productsCount > 0)
+      .map((node: any) => ({
+        id: node.id,
+        title: node.title,
+        amount: node.productsCount.toLocaleString("en"),
+      })),
+    earlier: value.files.nodes.flatMap((node: any) =>
+      node.image ? [{ id: node.id, url: node.image.url }] : [],
+    ),
     automatic,
   };
 }
 
 function readQueue(value: any): Entry[] {
-  return value.metaobjects.nodes.map((node: any) => ({
+  return (value?.metaobjects.nodes ?? []).map((node: any) => ({
     id: node.id,
     handle: node.handle,
     product: node.product?.value ?? "",
+    title: node.product?.reference?.title ?? "",
     before: node.before?.value ?? "",
     state: (node.state?.value ?? "waiting") as State,
     origin: (node.origin?.value ?? "bulk") as Origin,
@@ -91,6 +92,9 @@ function readQueue(value: any): Entry[] {
 
 export default function ImagenHub({ data }: { data: Awaited<ReturnType<typeof loader>> }) {
   const store = data.store.data.value;
-  const queue = data.queue.data.value;
-  return store ? <Page store={readStore(store)} saved={queue ? readQueue(queue) : []} /> : null;
+  const newest = readQueue(data.newest.data.value);
+  const older = readQueue(data.open.data.value).filter(
+    (entry) => entry.state !== "added" && !newest.some((other) => other.handle === entry.handle),
+  );
+  return store ? <Page store={readStore(store, data.shelf)} saved={[...newest, ...older]} /> : null;
 }
