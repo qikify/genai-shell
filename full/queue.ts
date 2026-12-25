@@ -1,4 +1,4 @@
-import { useSignal } from "@preact/signals";
+import { signal, useSignal } from "@preact/signals";
 import { useRef } from "preact/hooks";
 import type { Good, GoodsPage } from "./goods";
 import type { Look } from "./look";
@@ -32,7 +32,7 @@ export interface Shot {
   photo: string;
 }
 
-async function call(name: "start" | "add" | "drop" | "automatic", body: object) {
+async function call(name: "start" | "make" | "add" | "drop" | "automatic", body: object) {
   const reply = await fetch(shopify.route(`/imagenhub/api/${name}`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -41,6 +41,35 @@ async function call(name: "start" | "add" | "drop" | "automatic", body: object) 
   const data = await reply.json().catch(() => ({}));
   if (!reply.ok) throw new Error(data.error ?? `The request failed (${reply.status}).`);
   return data;
+}
+
+const AT_ONCE = 8;
+const line: string[] = [];
+const held = signal<string[]>([]);
+let running = 0;
+
+const hold = (entries: Entry[]) =>
+  (held.value = [...new Set([...held.value, ...entries.map((entry) => entry.handle)])]);
+
+const letGo = (handle: string) => (held.value = held.value.filter((other) => other !== handle));
+
+function makeNext() {
+  while (running < AT_ONCE && line.length > 0) {
+    const handle = line.shift()!;
+    running++;
+    call("make", { handle })
+      .catch(() => letGo(handle))
+      .finally(() => {
+        running--;
+        makeNext();
+      });
+  }
+}
+
+function makeNow(entries: Entry[]) {
+  hold(entries);
+  line.push(...entries.map((entry) => entry.handle));
+  makeNext();
 }
 
 const newHandle = () => crypto.randomUUID().toLowerCase();
@@ -94,25 +123,32 @@ export function useQueue(saved: Entry[], store: Store) {
     };
   };
 
-  const send = (entries: Entry[], look: Look) =>
-    call("start", {
+  const send = async (entries: Entry[], look: Look) => {
+    hold(entries);
+    await call("start", {
       look,
       items: entries.map(({ handle, product, before, origin }) => ({ handle, product, before, origin })),
     });
+    makeNow(entries);
+  };
 
   return {
     entries: draft ? samples.value : saved,
     automatic: draft ? rule.value : store.automatic,
+    left: draft
+      ? []
+      : saved.filter((entry) => entry.state === "waiting" && !held.value.includes(entry.handle)),
+    makeNow,
 
     async start(shots: Shot[], look: Look) {
       const entries = shots.map((shot) => fresh(shot, look, "bulk"));
-      if (!draft) return void (await send(entries, look));
+      if (!draft) return send(entries, look);
       samples.value = [...entries, ...samples.value];
       pretend(entries);
     },
 
     async again(entry: Entry) {
-      if (!draft) return void (await send([entry], JSON.parse(entry.look)));
+      if (!draft) return send([entry], JSON.parse(entry.look));
       change(entry.handle, { state: "waiting", image: null, problem: "" });
       pretend([entry]);
     },

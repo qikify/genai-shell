@@ -9,12 +9,14 @@ The page opens on three steps: choose products, set one look and try it on 3, th
 - `look.tsx`: the model, prompt and settings, shared by both.
 - `queue.ts`: the images being made. It calls the functions below, or plays samples in a draft.
 - `records.ts`: the stored entry, the limits, and `wordsFor`, which writes the prompt for each product.
-- `api/start/function.ts`: stores one entry for each photo and starts a run for each.
-- `api/work/function.ts`: the run. It makes one image, saves it in Files and marks the entry ready.
+- `turn.ts`: finds an entry and takes it, shared by the two functions that make images.
+- `api/start/function.ts`: stores one entry for each photo and schedules a run for each.
+- `api/make/function.ts`: the page calls it once for each entry, 8 at a time. It makes the image, saves it in Files and marks the entry ready.
+- `api/work/function.ts`: the run, a backup for when the page was closed. It does the same work on an entry the page has left.
 - `api/add/function.ts`: adds the ready images to their products.
 - `api/drop/function.ts`: forgets an entry. Its image stays in Files.
 - `api/automatic/function.ts`: keeps the switch for new products and its look.
-- `api/arrived/function.ts`: starts when a product is created. If the switch is on, it waits for the photo and starts `api/work`.
+- `api/arrived/function.ts`: starts when a product is created. If the switch is on, it waits for the photo and schedules `api/work`.
 
 ## An entry
 
@@ -25,7 +27,9 @@ Each image is one metaobject of the type `$app:imgh-image`, with `product`, `bef
 ## Rules to keep
 
 - Nothing reaches a product before staff press **Add**. New products wait for that too.
-- Make images in `api/work`, never in the page, so they go on after the page is closed. Shell ran 8 at once when we tried.
+- Keep both ways to make an image. The page calls `api/make`, which starts at once. The run in `api/work` goes on after the page is closed, but Shell can hold a run for 15 minutes before it starts.
+- Opening the page must never make an image by itself, since that spends credits. For entries left in line, **Review** has the button **Make now**.
+- A run leaves an entry alone until 5 minutes after its last change (`PAGE_FIRST`), so the two do not make the same image. Keep `maxDuration` of `api/make` below that.
 - `add` and `drop` look an entry up by this app's type and handle. `add` takes only entries in state `ready`.
 - `arrived` writes each product into the `imgh-claimed` shop metafield with `compareDigest` before it makes an image. This holds the daily limit when many products arrive together, and stops a repeated event from paying twice.
 - The limits are in `records.ts`: `MOST_AT_ONCE` is 100 photos in one go, `MOST_A_DAY` is 50 new products a day.

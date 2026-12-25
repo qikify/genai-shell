@@ -421,7 +421,16 @@ export default function Bulk({
                         <div class="bar">
                           <span style={{ inlineSize: `${(100 * ready.length) / open.length}%` }} />
                         </div>
-                        <s-text color="subdued">You can close this page. The rest are still made.</s-text>
+                        {queue.left.length > 0 ? (
+                          <div class="foot note">
+                            <s-text>{`${images(queue.left.length)} still in line`}</s-text>
+                            <s-button onClick={() => queue.makeNow(queue.left)}>Make now</s-button>
+                          </div>
+                        ) : (
+                          <s-text color="subdued">
+                            Keep this page open. If you close it, the rest are still made, only later.
+                          </s-text>
+                        )}
                       </>
                     )}
                   </div>
