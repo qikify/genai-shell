@@ -65,6 +65,15 @@ export async function addToProduct(image: Made, product: Product) {
   if (!inDraft()) await call("attach", { fileId: image.id, productId: product.id });
 }
 
+export const DraftNote = () =>
+  inDraft() ? (
+    <s-banner tone="info" heading="This is a draft, so it only shows sample images">
+      <s-paragraph>
+        To make real ones, press Review at the top of Shell, add your ImagenHub key if it asks, then press Apply.
+      </s-paragraph>
+    </s-banner>
+  ) : null;
+
 interface Upload {
   token: string;
   url: string;

@@ -1,6 +1,6 @@
 # Many products and new products
 
-The page opens on three steps: choose products, set one look and try it on 3, then review and add. **One image** in the header opens the form for a single image.
+The page opens on three steps: choose products, set one look and try it on 3, then see the results and add them. **One image** in the header opens the form for a single image.
 
 ## Files
 
@@ -28,7 +28,7 @@ Each image is one metaobject of the type `$app:imgh-image`, with `product`, `bef
 
 - Nothing reaches a product before staff press **Add**. New products wait for that too.
 - Keep both ways to make an image. The page calls `api/make`, which starts at once. The run in `api/work` goes on after the page is closed, but Shell can hold a run for 15 minutes before it starts.
-- Opening the page must never make an image by itself, since that spends credits. For entries left in line, **Review** has the button **Make now**.
+- Opening the page must never make an image by itself, since that spends credits. For entries left in line, **Results** has the button **Make now**.
 - A run leaves an entry alone until 5 minutes after its last change (`PAGE_FIRST`), so the two do not make the same image. Keep `maxDuration` of `api/make` below that.
 - `add` and `drop` look an entry up by this app's type and handle. `add` takes only entries in state `ready`.
 - `arrived` writes each product into the `imgh-claimed` shop metafield with `compareDigest` before it makes an image. This holds the daily limit when many products arrive together, and stops a repeated event from paying twice.

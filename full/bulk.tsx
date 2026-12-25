@@ -12,14 +12,14 @@ import {
 } from "./goods";
 import { FIRST_LOOK, LookForm, modelOf, priceOf, type Look } from "./look";
 import { MODELS } from "./models";
-import { credits, inDraft, Picker, Picture, reason, SettingRow, sized } from "./parts";
+import { credits, DraftNote, inDraft, Picker, Picture, reason, SettingRow, sized } from "./parts";
 import { useQueue, type Entry, type Queue, type Shot, type Store } from "./queue";
 import { MOST_AT_ONCE, type Automatic } from "./records";
 
 const STEPS = [
   { step: 1, label: "Products" },
   { step: 2, label: "Look" },
-  { step: 3, label: "Review" },
+  { step: 3, label: "Results" },
 ];
 
 const TRIES = 3;
@@ -225,6 +225,7 @@ export default function Bulk({
       </s-button>
       <div class="room">
         <div class="studio">
+          <DraftNote />
           <div class="steps" role="list">
             {STEPS.map((entry) => (
               <button
@@ -253,7 +254,7 @@ export default function Bulk({
               {arrived.length > 0 && (
                 <div class="foot note">
                   <s-text>{`${images(arrived.length)} for new products, waiting for your approval`}</s-text>
-                  <s-button onClick={() => go(3)}>Review</s-button>
+                  <s-button onClick={() => go(3)}>See results</s-button>
                 </div>
               )}
               <div class="use">
@@ -362,7 +363,7 @@ export default function Bulk({
                         onClick={makeAll}
                       >
                         {rest.length === 0
-                          ? "Review"
+                          ? "See results"
                           : tried
                             ? `Make the other ${rest.length}`
                             : `Make ${images(rest.length)}`}
@@ -387,11 +388,7 @@ export default function Bulk({
                     <Compare entry={made(shot)} before={shot.photo} wait="Your image shows here" />
                   </div>
                 ))}
-                {inDraft() && tried && (
-                  <s-text color="subdued">
-                    These are samples. Real images are made once you apply the draft.
-                  </s-text>
-                )}
+                {inDraft() && tried && <s-text color="subdued">These are samples</s-text>}
               </div>
             </div>
           )}

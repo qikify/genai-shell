@@ -3,6 +3,7 @@ import { MODELS, START } from "./models";
 import {
   addToProduct,
   credits,
+  DraftNote,
   inDraft,
   makeImage,
   Photos,
@@ -120,6 +121,7 @@ export default function Trial({ data }: { data: Data }) {
   return (
     <s-page heading="ImagenHub">
       <div class="flow">
+        <DraftNote />
         <div class="steps" role="list">
           {STEPS.map((entry) => (
             <button
@@ -236,11 +238,7 @@ export default function Trial({ data }: { data: Data }) {
                 <Picture url={made.value?.url ?? ""} alt="After" waiting="Making your image" />
               </div>
             </div>
-            {inDraft() && made.value && (
-              <s-text color="subdued">
-                This is a sample. Real images are made once you apply the draft.
-              </s-text>
-            )}
+            {inDraft() && made.value && <s-text color="subdued">This is a sample</s-text>}
             {made.value && !fromProduct.value && !added.value && (
               <ProductPicker
                 products={products}

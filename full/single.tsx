@@ -6,6 +6,7 @@ import { MODELS, MOST_PHOTOS } from "./models";
 import {
   addToProduct,
   credits,
+  DraftNote,
   inDraft,
   makeImage,
   Photos,
@@ -115,6 +116,7 @@ export default function Single({ data, onLeave }: { data: Store; onLeave: () => 
       </s-button>
       <div class="room">
         <div class="studio">
+          <DraftNote />
           <div class="form">
             <div class="stack">
               <LookForm
@@ -207,11 +209,7 @@ export default function Single({ data, onLeave }: { data: Store; onLeave: () => 
                 </div>
               </div>
 
-              {inDraft() && made.value?.id === "" && (
-                <s-text color="subdued">
-                  This is a sample. Real images are made once you apply the draft.
-                </s-text>
-              )}
+              {inDraft() && made.value?.id === "" && <s-text color="subdued">This is a sample</s-text>}
 
               {made.value && (
                 <div class="use">

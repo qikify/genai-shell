@@ -7,8 +7,8 @@ An app for Shopify Shell that makes product images with ImagenHub. You look at e
 
 ## Put it in a store
 
-1. Open Shell, paste one of the prompts below into the chat with Sidekick, and send it. Sidekick puts the app in a draft, where you can click through it and it shows sample images.
-2. Press **Review**, then **Add key** for `IMAGENHUB_API_KEY`, and paste an API key from [ImagenHub](https://imagenhub.ai).
+1. Open Shell, paste one of the prompts below into the chat with Sidekick, and send it. Sidekick puts the app in a draft. You can click through it, but it only shows sample images.
+2. Press **Review** at the top of Shell, then **Add key** for `IMAGENHUB_API_KEY`, and paste an API key from [ImagenHub](https://imagenhub.ai).
 3. Press **Apply**. Uploads and real images work only after this.
 
 Each store uses its own key, so each store pays from its own ImagenHub credits.

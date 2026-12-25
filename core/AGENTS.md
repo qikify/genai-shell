@@ -63,7 +63,7 @@ Keep to 1K and 2K. Shopify could not save the 4K image we tried.
 
 ## In a draft
 
-Calls to ImagenHub and uploads work only after Apply. In a draft the page shows a sample image instead, so the whole screen can be tried.
+Calls to ImagenHub and uploads work only after Apply. In a draft the page shows a sample image instead, so the whole screen can be tried. `DraftNote` in `parts.tsx` says so at the top of every form. Keep it there, and never name a button of the app **Review** or **Apply**, since Shell has its own.
 
 An uploaded photo reaches the page only once Shopify has saved it, so the page moves on at once and Make image waits for the upload. Keep the upload box mounted, hidden if needed, until its upload is done.
 
