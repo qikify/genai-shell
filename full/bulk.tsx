@@ -13,7 +13,7 @@ import {
 import { FIRST_LOOK, LookForm, modelOf, priceOf, type Look } from "./look";
 import { MODELS } from "./models";
 import { credits, DraftNote, inDraft, Picker, Picture, reason, SettingRow, sized } from "./parts";
-import { useQueue, type Entry, type Queue, type Shot, type Store } from "./queue";
+import { isWorking, useQueue, type Entry, type Queue, type Shot, type Store } from "./queue";
 import { MOST_AT_ONCE, type Automatic } from "./records";
 
 const STEPS = [
@@ -33,8 +33,6 @@ const ONE_PHOTO: Group = {
   search: "",
   match: (good) => good.photos.length === 1,
 };
-
-const isWorking = (entry: Entry) => entry.state === "waiting" || entry.state === "making";
 
 function lastLook(entries: Entry[]): Look {
   const look: Look | null = JSON.parse(entries[0]?.look || "null");
@@ -99,13 +97,15 @@ function NewProducts({
 export default function Bulk({
   store,
   saved,
+  refresh,
   onSingle,
 }: {
   store: Store;
   saved: Entry[];
+  refresh: () => Promise<unknown>;
   onSingle: () => void;
 }) {
-  const queue = useQueue(saved, store);
+  const queue = useQueue(saved, store, refresh);
   const step = useSignal(
     queue.entries.some((entry) => entry.origin === "bulk" && entry.state !== "added") ? 3 : 1,
   );

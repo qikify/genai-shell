@@ -199,7 +199,7 @@ export const MODELS: Model[] = [
       name: "imagenhub/remove-background",
       settings: [],
       inputs: () => ({}),
-      credits: () => 1,
+      credits: () => 2,
     },
   },
 ];

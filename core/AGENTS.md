@@ -9,6 +9,7 @@ This app makes images, edits product photos and removes their background with th
 - `parts.tsx`: pieces the screen uses, such as the upload box, the pickers, and the calls to the two functions.
 - `models.ts`: every model with its settings and credits, for the screen and the function alike.
 - `imagenhub.ts`: the calls to ImagenHub and to Files, for every function that makes an image.
+- `patient.ts`: waits and tries again when Shopify answers "Throttled". Call the store through it in every function.
 - `api/generate/function.ts`: makes one image while the page waits.
 - `api/attach/function.ts`: adds a saved image to a product.
 

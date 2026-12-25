@@ -1,3 +1,4 @@
+import { patient } from "../../patient";
 import { MOST_AT_ONCE, setImage, TYPE } from "../../records";
 
 export const scopes = ["write_products", "write_files", "write_metaobjects"];
@@ -33,9 +34,9 @@ export default {
       : [];
     const found = await Promise.all(
       handles.map(async (handle) => {
-        const { metaobjectByHandle: entry } = await shopify.graphql(ENTRY, {
-          handle: { type: TYPE, handle },
-        });
+        const { metaobjectByHandle: entry } = await patient(() =>
+          shopify.graphql(ENTRY, { handle: { type: TYPE, handle } }),
+        );
         const file = entry?.image?.value;
         const product = entry?.product?.value;
         return file && product && entry.state?.value === "ready" ? [{ handle, file, product }] : [];
@@ -43,9 +44,11 @@ export default {
     );
     const entries = found.flat();
     if (entries.length === 0) return Response.json({ error: "Nothing to add." }, { status: 422 });
-    const { fileUpdate } = await shopify.graphql(ATTACH, {
-      files: entries.map((entry) => ({ id: entry.file, referencesToAdd: [entry.product] })),
-    });
+    const { fileUpdate } = await patient(() =>
+      shopify.graphql(ATTACH, {
+        files: entries.map((entry) => ({ id: entry.file, referencesToAdd: [entry.product] })),
+      }),
+    );
     const refused = fileUpdate.userErrors[0];
     if (refused) return Response.json({ error: refused.message }, { status: 422 });
     await Promise.all(entries.map((entry) => setImage(entry.handle, { state: "added" })));

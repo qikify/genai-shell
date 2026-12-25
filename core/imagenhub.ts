@@ -1,4 +1,5 @@
 import { MODELS, MOST_PHOTOS, START, type Choices } from "./models";
+import { patient } from "./patient";
 
 const API = "https://api.imagenhub.ai/api";
 
@@ -122,9 +123,11 @@ export async function runModel(key: string, order: Order): Promise<string> {
 export async function saveImage(url: string, alt: string): Promise<string> {
   const ending = new URL(url).pathname.match(/\.(png|jpe?g|webp)$/i)?.[0].toLowerCase();
   const filename = ending && `imagenhub-${crypto.randomUUID()}${ending}`;
-  const { fileCreate } = await shopify.graphql(SAVE, {
-    files: [{ originalSource: url, contentType: "IMAGE", alt: alt.slice(0, 200), filename }],
-  });
+  const { fileCreate } = await patient(() =>
+    shopify.graphql(SAVE, {
+      files: [{ originalSource: url, contentType: "IMAGE", alt: alt.slice(0, 200), filename }],
+    }),
+  );
   const refused = fileCreate.userErrors[0];
   if (refused) throw new Refused(refused.message, 422);
   return fileCreate.files[0].id;
@@ -132,7 +135,7 @@ export async function saveImage(url: string, alt: string): Promise<string> {
 
 export async function savedUrl(id: string): Promise<string> {
   for (let i = 0; i < 15; i++) {
-    const { node } = await shopify.graphql(SAVED, { id });
+    const { node } = await patient(() => shopify.graphql(SAVED, { id }));
     if (node?.image?.url) return node.image.url;
     if (node?.fileStatus === "FAILED") throw new Refused("Shopify could not save the image.", 502);
     await wait(1000);

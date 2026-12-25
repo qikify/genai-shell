@@ -44,30 +44,70 @@ async function call(name: "start" | "make" | "add" | "drop" | "automatic", body:
 }
 
 const AT_ONCE = 8;
+const here = signal<Entry[]>([]);
 const line: string[] = [];
-const held = signal<string[]>([]);
 let running = 0;
+let wasDraft = false;
+let reread: () => Promise<unknown> = async () => undefined;
 
-const hold = (entries: Entry[]) =>
-  (held.value = [...new Set([...held.value, ...entries.map((entry) => entry.handle)])]);
+export const isWorking = (entry: Entry) => entry.state === "waiting" || entry.state === "making";
 
-const letGo = (handle: string) => (held.value = held.value.filter((other) => other !== handle));
+const change = (handle: string, next: Partial<Entry>) =>
+  (here.value = here.value.map((entry) => (entry.handle === handle ? { ...entry, ...next } : entry)));
+
+const letGo = (handles: string[]) =>
+  (here.value = here.value.filter((entry) => !handles.includes(entry.handle)));
+
+const put = (entries: Entry[]) => {
+  letGo(entries.map((entry) => entry.handle));
+  here.value = [...entries, ...here.value];
+};
+
+function merge(saved: Entry[]): Entry[] {
+  const mine = new Map(here.value.map((entry) => [entry.handle, entry]));
+  const known = saved.map((entry) => {
+    const own = mine.get(entry.handle);
+    mine.delete(entry.handle);
+    return own && entry.state !== "added" ? own : entry;
+  });
+  return [...mine.values(), ...known];
+}
+
+async function catchUp() {
+  const settled = here.value.filter((entry) => !isWorking(entry));
+  for (let i = 0; i < 15; i++) {
+    try {
+      await reread();
+      here.value = here.value.filter((entry) => !settled.includes(entry));
+      return;
+    } catch {
+      await pause(5000);
+    }
+  }
+}
 
 function makeNext() {
   while (running < AT_ONCE && line.length > 0) {
     const handle = line.shift()!;
     running++;
+    change(handle, { state: "making" });
     call("make", { handle })
-      .catch(() => letGo(handle))
+      .then(({ id, url, error }) => {
+        if (id) change(handle, { state: "ready", image: { id, url } });
+        else if (error) change(handle, { state: "failed", problem: error });
+        else letGo([handle]);
+      })
+      .catch(() => letGo([handle]))
       .finally(() => {
         running--;
         makeNext();
+        if (running === 0) catchUp();
       });
   }
 }
 
 function makeNow(entries: Entry[]) {
-  hold(entries);
+  put(entries);
   line.push(...entries.map((entry) => entry.handle));
   makeNext();
 }
@@ -76,15 +116,15 @@ const newHandle = () => crypto.randomUUID().toLowerCase();
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function useQueue(saved: Entry[], store: Store) {
+export function useQueue(saved: Entry[], store: Store, refresh: () => Promise<unknown>) {
+  reread = refresh;
   const draft = inDraft();
-  const samples = useSignal<Entry[]>([]);
   const rule = useSignal<Automatic>(store.automatic);
   const used = useRef(new Map<string, Good>());
-
-  const change = (handle: string, next: Partial<Entry>) => {
-    samples.value = samples.value.map((entry) => (entry.handle === handle ? { ...entry, ...next } : entry));
-  };
+  if (wasDraft !== draft) {
+    wasDraft = draft;
+    here.value = [];
+  }
 
   const sampleFor = (entry: Entry): Made => {
     const good = used.current.get(entry.product);
@@ -124,41 +164,52 @@ export function useQueue(saved: Entry[], store: Store) {
   };
 
   const send = async (entries: Entry[], look: Look) => {
-    hold(entries);
-    await call("start", {
-      look,
-      items: entries.map(({ handle, product, before, origin }) => ({ handle, product, before, origin })),
-    });
+    put(entries);
+    try {
+      await call("start", {
+        look,
+        items: entries.map(({ handle, product, before, origin }) => ({ handle, product, before, origin })),
+      });
+    } catch (error) {
+      letGo(entries.map((entry) => entry.handle));
+      throw error;
+    }
     makeNow(entries);
   };
 
   return {
-    entries: draft ? samples.value : saved,
+    entries: merge(draft ? [] : saved),
     automatic: draft ? rule.value : store.automatic,
     left: draft
       ? []
-      : saved.filter((entry) => entry.state === "waiting" && !held.value.includes(entry.handle)),
+      : saved.filter(
+          (entry) =>
+            entry.state === "waiting" && !here.value.some((other) => other.handle === entry.handle),
+        ),
     makeNow,
 
     async start(shots: Shot[], look: Look) {
       const entries = shots.map((shot) => fresh(shot, look, "bulk"));
       if (!draft) return send(entries, look);
-      samples.value = [...entries, ...samples.value];
+      put(entries);
       pretend(entries);
     },
 
     async again(entry: Entry) {
-      if (!draft) return send([entry], JSON.parse(entry.look));
-      change(entry.handle, { state: "waiting", image: null, problem: "" });
-      pretend([entry]);
+      const next: Entry = { ...entry, state: "waiting", image: null, problem: "" };
+      if (!draft) return send([next], JSON.parse(entry.look));
+      put([next]);
+      pretend([next]);
     },
 
     async add(entries: Entry[]) {
       if (!draft) {
         for (let from = 0; from < entries.length; from += MOST_AT_ONCE) {
-          const handles = entries.slice(from, from + MOST_AT_ONCE).map((entry) => entry.handle);
-          await call("add", { handles });
+          const some = entries.slice(from, from + MOST_AT_ONCE);
+          await call("add", { handles: some.map((entry) => entry.handle) });
+          put(some.map((entry) => ({ ...entry, state: "added" })));
         }
+        catchUp();
         return;
       }
       await pause(900);
@@ -167,8 +218,9 @@ export function useQueue(saved: Entry[], store: Store) {
 
     async drop(entries: Entry[]) {
       if (entries.length === 0) return;
-      if (!draft) return void (await call("drop", { handles: entries.map((entry) => entry.handle) }));
-      samples.value = samples.value.filter((entry) => !entries.includes(entry));
+      const handles = entries.map((entry) => entry.handle);
+      if (!draft) await call("drop", { handles });
+      letGo(handles);
     },
 
     async setAutomatic(next: Automatic) {
@@ -178,7 +230,7 @@ export function useQueue(saved: Entry[], store: Store) {
       if (!next.on || !next.look || !newest?.photos[0]) return;
       await pause(3000);
       const entry = fresh({ product: newest, photo: newest.photos[0] }, next.look, "new");
-      samples.value = [entry, ...samples.value];
+      put([entry]);
       pretend([entry]);
     },
   };

@@ -96,5 +96,8 @@ export default function ImagenHub({ data }: { data: Awaited<ReturnType<typeof lo
   const older = readQueue(data.open.data.value).filter(
     (entry) => entry.state !== "added" && !newest.some((other) => other.handle === entry.handle),
   );
-  return store ? <Page store={readStore(store, data.shelf)} saved={[...newest, ...older]} /> : null;
+  const refresh = () => Promise.all([data.newest.refetch(), data.open.refetch()]);
+  return store ? (
+    <Page store={readStore(store, data.shelf)} saved={[...newest, ...older]} refresh={refresh} />
+  ) : null;
 }

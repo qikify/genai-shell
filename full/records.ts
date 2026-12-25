@@ -1,5 +1,6 @@
 import type { Look } from "./look";
 import { MODELS } from "./models";
+import { patient } from "./patient";
 
 export const TYPE = "$app:imgh-image";
 export const MOST_AT_ONCE = 100;
@@ -40,10 +41,12 @@ const SET = `
 `;
 
 export async function setImage(handle: string, fields: Record<string, string>): Promise<string> {
-  const { metaobjectUpsert } = await shopify.graphql(SET, {
-    handle: { type: TYPE, handle },
-    metaobject: { fields: Object.entries(fields).map(([key, value]) => ({ key, value })) },
-  });
+  const { metaobjectUpsert } = await patient(() =>
+    shopify.graphql(SET, {
+      handle: { type: TYPE, handle },
+      metaobject: { fields: Object.entries(fields).map(([key, value]) => ({ key, value })) },
+    }),
+  );
   const refused = metaobjectUpsert.userErrors[0];
   if (refused) throw new Error(refused.message);
   return metaobjectUpsert.metaobject!.id;

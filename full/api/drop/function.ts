@@ -1,3 +1,4 @@
+import { patient } from "../../patient";
 import { MOST_AT_ONCE, TYPE } from "../../records";
 
 export const scopes = ["write_metaobjects"];
@@ -26,8 +27,10 @@ export default {
     const { handles } = await request.json();
     await Promise.all(
       handles.slice(0, MOST_AT_ONCE).map(async (handle: string) => {
-        const { metaobjectByHandle } = await shopify.graphql(FIND, { handle: { type: TYPE, handle } });
-        if (metaobjectByHandle) await shopify.graphql(DROP, { id: metaobjectByHandle.id });
+        const { metaobjectByHandle: entry } = await patient(() =>
+          shopify.graphql(FIND, { handle: { type: TYPE, handle } }),
+        );
+        if (entry) await patient(() => shopify.graphql(DROP, { id: entry.id }));
       }),
     );
     return Response.json({ ok: true });

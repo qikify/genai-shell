@@ -30,6 +30,7 @@ Each image is one metaobject of the type `$app:imgh-image`, with `product`, `bef
 - Keep both ways to make an image. The page calls `api/make`, which starts at once. The run in `api/work` goes on after the page is closed, but Shell can hold a run for 15 minutes before it starts.
 - Opening the page must never make an image by itself, since that spends credits. For entries left in line, **Results** has the button **Make now**.
 - A run leaves an entry alone until 5 minutes after its last change (`PAGE_FIRST`), so the two do not make the same image. Keep `maxDuration` of `api/make` below that.
+- Call the store through `patient` (`patient.ts`). With 100 images Shopify answers some calls with "Throttled", and `patient` waits and tries again. Without it, images were paid for and then lost. The page's own refresh can be refused the same way and then waits up to a minute, so `queue.ts` shows progress from the answers of `api/make`, and reads the entries again after its last image.
 - `add` and `drop` look an entry up by this app's type and handle. `add` takes only entries in state `ready`.
 - `arrived` writes each product into the `imgh-claimed` shop metafield with `compareDigest` before it makes an image. This holds the daily limit when many products arrive together, and stops a repeated event from paying twice.
 - The limits are in `records.ts`: `MOST_AT_ONCE` is 100 photos in one go, `MOST_A_DAY` is 50 new products a day.

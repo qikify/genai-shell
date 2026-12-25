@@ -1,5 +1,6 @@
 import { readOrder, Refused, type Order } from "./imagenhub";
 import type { Look } from "./look";
+import { patient } from "./patient";
 import { setImage, TYPE, wordsFor, type State } from "./records";
 
 export const PAGE_FIRST = 5 * 60 * 1000;
@@ -25,7 +26,9 @@ export interface Found {
 }
 
 export async function findEntry(handle: string): Promise<Found | null> {
-  const { metaobjectByHandle: entry } = await shopify.graphql(ENTRY, { handle: { type: TYPE, handle } });
+  const { metaobjectByHandle: entry } = await patient(() =>
+    shopify.graphql(ENTRY, { handle: { type: TYPE, handle } }),
+  );
   const product = entry?.product?.reference;
   if (!product) return null;
   return {

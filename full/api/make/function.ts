@@ -29,9 +29,9 @@ export default {
       const order = await takeEntry(handle, entry);
       const output = await twice(() => runModel(env.IMAGENHUB_API_KEY, order));
       const id = await saveImage(output, order.prompt || "Product on a clear background");
-      await twice(() => savedUrl(id));
+      const url = await twice(() => savedUrl(id));
       await setImage(handle, { image: id, state: "ready" });
-      return Response.json({ id });
+      return Response.json({ id, url });
     } catch (error) {
       return Response.json({ error: await failEntry(handle, error) });
     }
