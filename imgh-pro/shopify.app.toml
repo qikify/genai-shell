@@ -1,0 +1,85 @@
+resource_prefix = "imgh"
+allowed_hosts = ["cdn.imagenhub.ai"]
+
+[access_scopes]
+scopes = "read_products,write_products,read_files,write_files,read_metaobjects,write_metaobjects"
+
+[nav]
+label = "imgh pro"
+icon = "image"
+
+[events]
+api_version = "2026-10"
+
+[[events.subscription]]
+handle = "new-product"
+topic = "Product"
+actions = ["create"]
+uri = "/api/arrived"
+query = """
+query ($productId: ID!) {
+  product(id: $productId) { id title }
+}
+"""
+
+[[schedules.job]]
+handle = "collect"
+uri = "/api/sweep"
+cron = "? * * * *"
+
+[shop.metafields.app.imgh-use]
+type = "single_line_text_field"
+name = "What this app does"
+description = "The use staff chose on the first screen: looks, editor, batch or all."
+
+[shop.metafields.app.imgh-automatic]
+type = "json"
+name = "New products"
+description = "The look that every new product gets, and whether that is on."
+
+[shop.metafields.app.imgh-claimed]
+type = "json"
+name = "New products taken"
+description = "New products that already got an image in the last two days."
+
+[metaobjects.app.imgh-run]
+name = "ImagenHub run"
+description = "One look made for up to 100 photos, with each photo and the image made from it."
+display_name_field = "name"
+
+[metaobjects.app.imgh-run.fields.name]
+type = "single_line_text_field"
+name = "Look"
+description = "The name of the template, workflow, fix or prompt."
+required = true
+
+[metaobjects.app.imgh-run.fields.at]
+type = "single_line_text_field"
+name = "Started"
+description = "When staff started it, in milliseconds."
+required = true
+
+[metaobjects.app.imgh-run.fields.origin]
+type = "single_line_text_field"
+name = "Origin"
+description = "staff, or new for a product that just arrived."
+required = true
+
+[metaobjects.app.imgh-run.fields.open]
+type = "single_line_text_field"
+name = "Open"
+description = "yes while images are still being made or saved."
+required = true
+capabilities = { admin_filterable = true }
+
+[metaobjects.app.imgh-run.fields.work]
+type = "json"
+name = "Look settings"
+description = "What was asked from ImagenHub."
+required = true
+
+[metaobjects.app.imgh-run.fields.shots]
+type = "json"
+name = "Images"
+description = "Each photo, its product, its new image and where it stands."
+required = true
