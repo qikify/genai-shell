@@ -230,6 +230,7 @@ function Rows({
   head?: ComponentChildren;
   onPick: (value: string) => void;
 }) {
+  const pictured = rows.some((row) => row.image);
   return (
     <s-popover id={id} inlineSize="340px">
       {head && <div class="head">{head}</div>}
@@ -245,7 +246,7 @@ function Rows({
             onClick={() => onPick(row.value)}
           >
             <span class="row">
-              {row.image && <img src={row.image} alt="" />}
+              {row.image ? <img src={row.image} alt="" /> : pictured && <span class="blank" />}
               {row.ratio && <Frame ratio={row.ratio} />}
               <span class="grow">
                 {row.title}

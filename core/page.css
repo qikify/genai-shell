@@ -218,11 +218,17 @@
   text-align: start;
 }
 
-.row img {
+.row img,
+.row .blank {
+  flex: none;
   inline-size: 32px;
   block-size: 32px;
   border-radius: 6px;
   object-fit: cover;
+}
+
+.row .blank {
+  background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
 .grow {
@@ -243,6 +249,10 @@
   padding: 6px;
   max-block-size: 320px;
   overflow-y: auto;
+}
+
+.rows > * {
+  flex: none;
 }
 
 .picture {
