@@ -1,7 +1,8 @@
 import { send } from "../../imagenhub";
 import { keepRun } from "../../records";
-import { kitOf } from "../../settings";
-import { MOST_A_DAY, readWork, shotFor, type Run } from "../../work";
+import { settings } from "../../settings";
+import { standsUp } from "../../tools";
+import { MOST_A_DAY, readWork, runsAlone, shotFor, type Run, type Work } from "../../work";
 
 export const callable = false;
 export const scopes = ["read_products", "write_metaobjects"];
@@ -16,10 +17,7 @@ interface Claim {
 
 const RULE = `
   query Rule {
-    shop {
-      automatic: metafield(namespace: "$app", key: "imgh-automatic") { value }
-      use: metafield(namespace: "$app", key: "imgh-use") { value }
-    }
+    shop { automatic: metafield(namespace: "$app", key: "imgh-automatic") { value } }
   }
 `;
 
@@ -43,7 +41,11 @@ const CLAIM = `
 
 const PRODUCT = `
   query NewProduct($id: ID!) {
-    product(id: $id) { title media(first: 1) { nodes { preview { image { url } } } } }
+    product(id: $id) {
+      title
+      productType
+      media(first: 1) { nodes { preview { image { url width height } } } }
+    }
   }
 `;
 
@@ -85,33 +87,34 @@ export default {
     const body = await request.json();
     const id: string = body.data.product.id;
 
-    const rule = await shopify.durable.step("rule", async () => {
+    const work: Work | null = await shopify.durable.step("rule", async () => {
       const { shop } = await shopify.graphql(RULE);
-      const { on, work } = JSON.parse(shop.automatic?.value ?? '{"on":false}');
-      const kit = kitOf(shop.use?.value);
-      // A use without the switch must not spend credits: staff could not turn it off there.
-      return { work: on && kit.newProducts ? readWork(work) : null, kit: kit.id };
+      const rule = JSON.parse(shop.automatic?.value ?? '{"on":false}');
+      const read = readWork(rule.work);
+      // Without the switch on the page staff could not turn it off, so it must not spend credits then.
+      return rule.on && settings.newProducts && read && runsAlone(read) ? read : null;
     });
-    const { work } = rule;
     if (!work) return Response.json({ skipped: true });
 
     const product = await shopify.durable.step({ name: "photo", retry: { maxAttempts: 8 } }, async () => {
       const { product } = await shopify.graphql(PRODUCT, { id });
-      const photo: string | undefined = product?.media.nodes[0]?.preview?.image?.url;
-      if (!photo) throw new shopify.durable.TransientError("No photo yet", { retryAfterMs: 30000 });
-      return { title: String(product.title), photo };
+      const image = product?.media.nodes[0]?.preview?.image;
+      if (!image?.url) throw new shopify.durable.TransientError("No photo yet", { retryAfterMs: 30000 });
+      const title = String(product.title);
+      const stands = standsUp(title, String(product.productType ?? ""));
+      return { photo: String(image.url), asked: { title, stands, wide: image.width, tall: image.height } };
     });
 
     if (!(await shopify.durable.step("claim", () => claim(id)))) return Response.json({ skipped: true });
 
     const run: Run = await shopify.durable.step("keep", async () => {
-      const shots = [shotFor("a1", id, product.title, product.photo)];
+      const shots = [shotFor("a1", id, product.photo, product.asked)];
       const fresh: Run = { handle: crypto.randomUUID(), at: Date.now(), origin: "new", work, shots };
       await keepRun(fresh);
       return fresh;
     });
     await shopify.durable.step({ name: "send", retry: { maxAttempts: 1 } }, async () => {
-      await send(env.IMAGENHUB_API_KEY, run, rule.kit);
+      await send(env.IMAGENHUB_API_KEY, run);
       if (run.shots[0].state === "failed") await keepRun(run);
     });
     return Response.json({ started: true });

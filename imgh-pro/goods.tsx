@@ -1,9 +1,8 @@
 import { computed, useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { reason, type Product } from "./parts";
+import type { Product } from "./parts";
 
 export interface Good extends Product {
-  handle: string;
   type: string;
 }
 
@@ -12,7 +11,6 @@ const GOODS = `
     products(first: 60, query: $search, after: $after, sortKey: CREATED_AT, reverse: true) {
       nodes {
         id
-        handle
         title
         productType
         media(first: 8) { nodes { preview { image { url } } } }
@@ -68,9 +66,8 @@ const pageInfo = (page: GoodsPage): { hasNextPage: boolean; endCursor: string | 
 export const goodsOf = (page: GoodsPage): Good[] =>
   (page.data.value?.products.nodes ?? []).map((node: any) => ({
     id: node.id,
-    handle: node.handle,
     title: node.title,
-    type: node.productType,
+    type: node.productType ?? "",
     photos: node.media.nodes.flatMap((entry: any) => entry.preview?.image?.url ?? []),
   }));
 
@@ -79,7 +76,7 @@ interface Shelf {
   pages: GoodsPage[];
 }
 
-export function useGoods(first: GoodsPage, start: Group, onProblem: (message: string) => void) {
+export function useGoods(first: GoodsPage, start: Group, onProblem: (error: unknown) => void) {
   const group = useSignal(start);
   const words = useSignal("");
   const typing = useRef(0);
@@ -110,7 +107,7 @@ export function useGoods(first: GoodsPage, start: Group, onProblem: (message: st
     const mine = ++turn.current;
     let next = from;
     if (!next.search) put(next);
-    onProblem("");
+    onProblem(null);
     busy.value = true;
     try {
       for (let i = 0; i < PAGES_AT_ONCE && !ended(next) && matching(next).length < goal; i++) {
@@ -126,7 +123,7 @@ export function useGoods(first: GoodsPage, start: Group, onProblem: (message: st
         put(next);
       }
     } catch (error) {
-      onProblem(reason(error));
+      onProblem(error);
     } finally {
       if (mine === turn.current) busy.value = false;
     }
@@ -167,7 +164,7 @@ export function useGoods(first: GoodsPage, start: Group, onProblem: (message: st
   };
 }
 
-type Goods = ReturnType<typeof useGoods>;
+export type Goods = ReturnType<typeof useGoods>;
 
 export function Find({ shelf }: { shelf: Goods }) {
   return (

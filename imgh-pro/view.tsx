@@ -1,8 +1,7 @@
 import { readGoods, thisWeek, type GoodsPage } from "./goods";
 import Page from "./page";
 import type { Made } from "./parts";
-import { isUse } from "./settings";
-import { use } from "./use";
+import { readFinish, type Finish } from "./tools";
 import { toRun, type Automatic } from "./work";
 import "./page.css";
 import "./studio.css";
@@ -19,7 +18,7 @@ const STORE = `
     }
     shop {
       automatic: metafield(namespace: "$app", key: "imgh-automatic") { value }
-      use: metafield(namespace: "$app", key: "imgh-use") { value }
+      look: metafield(namespace: "$app", key: "imgh-look") { value }
     }
   }
 `;
@@ -45,6 +44,7 @@ export interface Store {
   collections: { id: string; title: string; amount: string }[];
   earlier: Made[];
   automatic: Automatic;
+  look: Finish | null;
 }
 
 export async function loader() {
@@ -75,6 +75,7 @@ function readStore(value: any, shelf: GoodsPage): Store {
       node.image ? [{ id: node.id, url: node.image.url }] : [],
     ),
     automatic: JSON.parse(value.shop.automatic?.value ?? '{"on":false,"work":null}'),
+    look: value.shop.look?.value ? readFinish(JSON.parse(value.shop.look.value)) : null,
   };
 }
 
@@ -82,6 +83,5 @@ export default function ImagenHub({ data }: { data: Awaited<ReturnType<typeof lo
   const store = data.store.data.value;
   const saved = (data.runs.data.value?.metaobjects.nodes ?? []).map(toRun);
   if (!store) return null;
-  if (use.peek() === null) use.value = isUse(store.shop.use?.value) ? store.shop.use.value : "";
   return <Page store={readStore(store, data.shelf)} saved={saved} />;
 }

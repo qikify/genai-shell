@@ -27,15 +27,15 @@ handle = "collect"
 uri = "/api/sweep"
 cron = "? * * * *"
 
-[shop.metafields.app.imgh-use]
-type = "single_line_text_field"
-name = "What this app does"
-description = "The use staff chose on the first screen: looks, editor, batch or all."
+[shop.metafields.app.imgh-look]
+type = "json"
+name = "Photo look"
+description = "The background, shape and margin that every fixed product photo ends on."
 
 [shop.metafields.app.imgh-automatic]
 type = "json"
 name = "New products"
-description = "The look that every new product gets, and whether that is on."
+description = "What is done with the photo of every new product, and whether that is on."
 
 [shop.metafields.app.imgh-claimed]
 type = "json"
@@ -44,13 +44,13 @@ description = "New products that already got an image in the last two days."
 
 [metaobjects.app.imgh-run]
 name = "ImagenHub run"
-description = "One look made for up to 100 photos, with each photo and the image made from it."
+description = "One piece of work on up to 100 photos, with each photo and the image made from it."
 display_name_field = "name"
 
 [metaobjects.app.imgh-run.fields.name]
 type = "single_line_text_field"
-name = "Look"
-description = "The name of the template, workflow, fix or prompt."
+name = "Work"
+description = "What was done, such as Clean background, or the name of a template."
 required = true
 
 [metaobjects.app.imgh-run.fields.at]
@@ -74,7 +74,7 @@ capabilities = { admin_filterable = true }
 
 [metaobjects.app.imgh-run.fields.work]
 type = "json"
-name = "Look settings"
+name = "Work settings"
 description = "What was asked from ImagenHub."
 required = true
 

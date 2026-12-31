@@ -11,8 +11,12 @@ export default {
     }
     if (!env.IMAGENHUB_API_KEY) return Response.json({ state: "missing" });
     try {
-      await ask(env.IMAGENHUB_API_KEY, "/templates?per_page=1");
-      return Response.json({ state: "ok" });
+      const { key, user } = await ask(env.IMAGENHUB_API_KEY, "/ping");
+      return Response.json({
+        state: "ok",
+        free: user?.tier === "free",
+        left: typeof key?.credits_remaining === "number" ? key.credits_remaining : null,
+      });
     } catch (error) {
       const status = error instanceof Refused ? error.status : 502;
       if (status === 401) return Response.json({ state: "rejected" });

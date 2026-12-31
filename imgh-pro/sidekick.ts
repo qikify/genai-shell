@@ -15,4 +15,5 @@ export async function openReview(): Promise<void> {
   await shopify.drafts.review(name);
 }
 
-export const promptOf = (use: string) => `Open kits/${use}/PROMPT.md in the ${APP.slice(1)} app and follow it`;
+export const guide = (file: "TAILOR" | "EXTEND") =>
+  `Open ${file}.md in the ${APP.slice(1)} app and follow it`;

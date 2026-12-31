@@ -1,7 +1,6 @@
-import { given, makeOne, reasonOf, Refused, runSteps } from "../../imagenhub";
+import { answerFor, makeOne, makeSteps, Refused } from "../../imagenhub";
 import { MODELS, MOST_PHOTOS, START, type Choices } from "../../models";
-import { kitOf } from "../../settings";
-import { finishSteps, photos, readFinish, sharpenSteps, text } from "../../tools";
+import { finishSteps, given, photos, readFinish, sharpenSteps, text } from "../../tools";
 
 export const allowedHosts = ["api.imagenhub.ai"];
 export const secrets = ["IMAGENHUB_API_KEY"];
@@ -38,16 +37,15 @@ export default {
     }
     const key = env.IMAGENHUB_API_KEY;
     const body = await request.json();
-    const kit = kitOf(body.use);
     try {
       const urls = readPhotos(body.photos);
-      if (body.tool === "words") return Response.json(await makeOne(key, wordsBody(body, urls), kit.id));
+      if (body.tool === "words") return Response.json(await makeOne(key, wordsBody(body, urls)));
       if (urls.length === 0) throw new Refused("Choose a photo first.", 422);
-      const steps = body.tool === "sharpen" ? sharpenSteps() : finishSteps(readFinish(body.finish));
-      return Response.json(await runSteps(key, urls[0], steps, kit.id));
+      const steps =
+        body.tool === "sharpen" ? sharpenSteps() : finishSteps(readFinish(body.finish), body.stands === true);
+      return Response.json(await makeSteps(key, urls[0], steps));
     } catch (error) {
-      if (error instanceof Refused)
-        return Response.json({ error: reasonOf(error) }, { status: error.status });
+      if (error instanceof Refused) return answerFor(error);
       throw error;
     }
   },

@@ -1,5 +1,15 @@
 import { MODELS, START, type Choices } from "./models";
-import { FIXES, finishSteps, isColor, priceOfSteps, readFinish, type Finish, type Fix } from "./tools";
+import { answerOf, isProblem, priceOfSolve, problemOf, recipeOf, type Asked, type Solve } from "./problems";
+import {
+  FIXES,
+  finishSteps,
+  isColor,
+  priceOfSteps,
+  readFinish,
+  type Finish,
+  type Fix,
+  type Step,
+} from "./tools";
 
 interface Saved {
   id: string;
@@ -10,28 +20,33 @@ interface Saved {
 }
 
 export type Work =
+  | Solve
   | ({ kind: "template" } & Saved)
   | ({ kind: "workflow" } & Saved)
+  | { kind: "words"; name: string; model: string; words: string; choices: Choices; asIs?: boolean }
+  // From the first version, kept for runs that are used again.
   | { kind: "fix"; id: Fix; name: string; color: string }
-  | { kind: "match"; name: string; finish: Finish }
-  // `asIs` sends the words as they are, without the product's name and the sentence that keeps it unchanged.
-  | { kind: "words"; name: string; model: string; words: string; choices: Choices; asIs?: boolean };
+  | { kind: "match"; name: string; finish: Finish };
 
 export type State = "making" | "saving" | "ready" | "failed" | "added";
 export type Origin = "staff" | "new";
+// The page in ImagenHub that solves what went wrong.
+export type Help = "" | "key" | "credits" | "limit" | "plan";
 
-export interface Shot {
+export interface Shot extends Asked {
   key: string;
   product: string;
-  title: string;
   before: string;
   state: State;
   made: string;
   file: string;
   url: string;
   problem: string;
+  help?: Help;
   credits: number;
-  // For a look of several steps: the one on its way, and when it was sent.
+  // The task of a print file, which takes no label.
+  task?: string;
+  // Only when the steps go one by one: the one on its way, and when it was sent.
   step?: number;
   sent?: number;
 }
@@ -53,7 +68,7 @@ export const MOST = 100;
 export const MOST_A_DAY = 50;
 export const PRODUCT = "{product}";
 export const OWN_WORDS = "Your own words";
-export const MATCH = "Make them match";
+const MATCH = "Make them match";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -61,10 +76,34 @@ export const isUuid = (value: unknown): value is string => typeof value === "str
 
 export const isBusy = (shot: Shot) => shot.state === "making" || shot.state === "saving";
 
-export const shotFor = (key: string, product: string, title: string, before: string): Shot => ({
+export const isPrint = (work: Work) => work.kind === "solve" && work.id === "print";
+
+// Needs no answer from staff, so it can also run for a new product.
+export const runsAlone = (work: Work) =>
+  work.kind !== "solve" || (!isPrint(work) && !problemOf(work.id).question);
+
+const pixels = (value: unknown) => {
+  const count = Math.round(Number(value));
+  return count > 0 && count < 100000 ? count : 0;
+};
+
+export function readAsked(raw: any): Asked {
+  const [wide, tall] = [pixels(raw?.wide), pixels(raw?.tall)];
+  const part = String(raw?.part ?? "")
+    .trim()
+    .slice(0, 80);
+  return {
+    title: String(raw?.title ?? "").slice(0, 120),
+    ...(part && { part }),
+    ...(raw?.stands === true && { stands: true }),
+    ...(wide > 0 && tall > 0 && { wide, tall }),
+  };
+}
+
+export const shotFor = (key: string, product: string, before: string, asked: Asked): Shot => ({
   key,
   product,
-  title: title.slice(0, 120),
+  ...readAsked(asked),
   before,
   state: "making",
   made: "",
@@ -76,14 +115,41 @@ export const shotFor = (key: string, product: string, title: string, before: str
 
 export const modelOf = (id: string) => MODELS.find((entry) => entry.id === id) ?? MODELS[0];
 
-export function priceOf(work: Work): number | null {
+export function stepsOf(work: Work, asked: Asked): Step[] {
+  if (work.kind === "solve") return recipeOf(work, asked).steps;
+  return work.kind === "match" ? finishSteps(work.finish, asked.stands) : [];
+}
+
+// Null while ImagenHub has not told the price.
+export function priceOf(work: Work, asked: Asked = { title: "" }): number | null {
+  if (work.kind === "solve") return priceOfSolve(work, asked);
+  if (work.kind === "match") return priceOfSteps(stepsOf(work, asked));
   if (work.kind === "fix") return FIXES[work.id].step(work.color).credits;
-  if (work.kind === "match") return priceOfSteps(finishSteps(work.finish));
   if (work.kind === "words") return modelOf(work.model).edit.credits(work.choices);
   return work.credits;
 }
 
+export function describe(work: Work, { title, part }: Asked): string {
+  const answer = work.kind === "solve" && part ? (answerOf(work.id, part)?.label ?? part) : "";
+  return [title, answer].filter(Boolean).join(", ");
+}
+
 export function readWork(raw: any): Work | null {
+  if (raw?.kind === "solve" && isProblem(raw.id)) {
+    const finish = readFinish(raw.finish);
+    const more = String(raw.more ?? "")
+      .trim()
+      .slice(0, 500);
+    return {
+      kind: "solve",
+      id: raw.id,
+      name: problemOf(raw.id).name,
+      finish: raw.id === "match" && finish.size === "same" ? { ...finish, size: "square" } : finish,
+      more,
+      other: raw.other === true,
+      careful: raw.careful === true,
+    };
+  }
   if (raw?.kind === "fix" && Object.hasOwn(FIXES, raw.id)) {
     const id = raw.id as Fix;
     return { kind: "fix", id, name: FIXES[id].name, color: isColor(raw.color) ? raw.color : "#FFFFFF" };

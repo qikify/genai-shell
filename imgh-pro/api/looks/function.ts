@@ -1,4 +1,4 @@
-import { ask, reasonOf, Refused, RETIRED } from "../../imagenhub";
+import { answerFor, ask, OURS, Refused, RETIRED } from "../../imagenhub";
 import { isUuid } from "../../work";
 
 export const allowedHosts = ["api.imagenhub.ai"];
@@ -26,29 +26,33 @@ const EDIT_CREDITS: Record<string, number> = {
   add_shadow: 2,
 };
 
+const EDITS = "imagenhub/image-edits";
+
 const plain = (value: any) => value?.content ?? value;
 
 const stepCredits = (model: string, inputs: any): number | null =>
-  model === "imagenhub/image-edits"
-    ? (EDIT_CREDITS[plain(inputs?.action)] ?? null)
-    : (STEP_CREDITS[model] ?? null);
+  model === EDITS ? (EDIT_CREDITS[plain(inputs?.action)] ?? null) : (STEP_CREDITS[model] ?? null);
 
 // Null when a part of the price is not in the answer.
 function creditsOf(entry: any): number | null {
-  if (!Array.isArray(entry.post_processing)) return null;
-  const base = stepCredits(entry.model?.name, entry.default_inputs) ?? entry.model?.credit_cost ?? null;
-  const steps = entry.post_processing.map((step: any) => stepCredits(step.model, step.params));
+  if (!("post_processing" in entry)) return null;
+  const known = stepCredits(entry.model?.name, entry.default_inputs);
+  // The list leaves the inputs out, and an edit's price depends on them.
+  const base = known ?? (entry.model?.name === EDITS ? null : (entry.model?.credit_cost ?? null));
+  const steps = (entry.post_processing ?? []).map((step: any) => stepCredits(step.model, step.params));
   if (base === null || steps.includes(null)) return null;
   return steps.reduce((sum: number, step: number) => sum + step, Number(base));
 }
 
-async function templates(key: string) {
+async function templates(key: string, ownership: "private" | "public") {
   const looks: object[] = [];
   for (let page = 1; page <= MOST_PAGES; page++) {
-    const { data, meta } = await ask(key, `/templates?ownership=private&per_page=100&page=${page}`);
+    const { data, meta } = await ask(key, `/templates?ownership=${ownership}&per_page=100&page=${page}`);
     for (const entry of data) {
       const model = String(entry.model?.name ?? "");
-      if (!TAKES_PHOTO.test(model)) continue;
+      if (!TAKES_PHOTO.test(model) || String(entry.name).startsWith(OURS)) continue;
+      // ImagenHub's own styles are for everyone, so a retired one is only in the way.
+      if (ownership === "public" && (RETIRED.test(model) || !entry.thumbnail)) continue;
       looks.push({
         kind: "template",
         id: entry.id,
@@ -90,7 +94,7 @@ async function template(key: string, id: string) {
   const { variable, rows = [] } = data.ref_image_map ?? {};
   return {
     takesPhoto: "image_urls" in inputs,
-    credits: creditsOf({ ...data, post_processing: data.post_processing ?? [] }),
+    credits: creditsOf({ ...data, post_processing: data.post_processing ?? null }),
     fields: (data.prompt_variables ?? []).map(({ name, default: usual }: any) => {
       const options = name === variable ? rows.map((row: any) => String(row.value)) : [];
       return { name, value: usual ?? options[0] ?? "", options };
@@ -114,16 +118,16 @@ export default {
       return Response.json({ error: "Only staff can see the looks." }, { status: 403 });
     }
     const key = env.IMAGENHUB_API_KEY;
-    const { kind, id } = await request.json();
+    const { kind, id, styles } = await request.json();
     try {
       if (kind && !isUuid(id)) return Response.json({ error: "Choose a look first." }, { status: 422 });
       if (kind === "template") return Response.json(await template(key, id));
       if (kind === "workflow") return Response.json(await workflow(key, id));
-      const [mine, flows] = await Promise.all([templates(key), workflows(key)]);
+      if (styles === true) return Response.json({ looks: await templates(key, "public") });
+      const [mine, flows] = await Promise.all([templates(key, "private"), workflows(key)]);
       return Response.json({ looks: [...flows, ...mine] });
     } catch (error) {
-      if (error instanceof Refused)
-        return Response.json({ error: reasonOf(error) }, { status: error.status });
+      if (error instanceof Refused) return answerFor(error);
       throw error;
     }
   },

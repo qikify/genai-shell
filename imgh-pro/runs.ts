@@ -1,15 +1,13 @@
 import { signal } from "@preact/signals";
-import { call, inDraft, pause, reason } from "./parts";
-import { use } from "./use";
+import { call, inDraft, pause } from "./parts";
 import { isBusy, type Automatic, type Run, type Shot, type Work } from "./work";
 
 const here = signal<Run[]>([]);
 const gone = signal<string[]>([]);
 const watched = new Set<string>();
 const turns = new Map<string, Promise<unknown>>();
-let wasDraft = false;
 
-export const trouble = signal("");
+export const trouble = signal<unknown>(null);
 
 const put = (run: Run) => {
   const known = here.value.some((entry) => entry.handle === run.handle);
@@ -38,7 +36,7 @@ async function watch(handle: string) {
       if (gone.value.includes(handle)) return;
       try {
         const busy = await inTurn(handle, async () => {
-          const answer = await call("check", { handle, use: use.value });
+          const answer = await call("check", { handle });
           if (answer.gone) forget(handle);
           else put(answer.run);
           return !answer.gone && answer.run.shots.some(isBusy);
@@ -47,7 +45,7 @@ async function watch(handle: string) {
         misses = 0;
       } catch (error) {
         misses++;
-        if (misses === 5) trouble.value = reason(error);
+        if (misses === 5) trouble.value = error;
       }
     }
   } finally {
@@ -55,33 +53,11 @@ async function watch(handle: string) {
   }
 }
 
-async function pretend(run: Run, sampleOf: (shot: Shot) => string) {
-  await Promise.all(
-    run.shots.map(async ({ key }, index) => {
-      await pause(1200 + (index % 12) * 350 + Math.random() * 1200);
-      const now = here.value.find((entry) => entry.handle === run.handle);
-      if (!now) return;
-      put({
-        ...now,
-        shots: now.shots.map((shot) =>
-          shot.key === key ? { ...shot, state: "ready", file: "sample", url: sampleOf(shot) } : shot,
-        ),
-      });
-    }),
-  );
-}
-
 export function useRuns(saved: Run[]): Run[] {
-  const draft = inDraft();
-  if (wasDraft !== draft) {
-    wasDraft = draft;
-    here.value = [];
-  }
-  const others = draft
-    ? []
-    : saved.filter(
-        (run) => !gone.value.includes(run.handle) && !here.value.some((entry) => entry.handle === run.handle),
-      );
+  // A draft cannot reach ImagenHub, so earlier results only wait in the app itself.
+  const others = (inDraft() ? [] : saved).filter(
+    (run) => !gone.value.includes(run.handle) && !here.value.some((entry) => entry.handle === run.handle),
+  );
   return [...here.value, ...others]
     .filter((run) => run.work && run.shots.length > 0)
     .sort((a, b) => b.at - a.at);
@@ -92,17 +68,12 @@ export function finishOpen(runs: Run[]) {
   runs.filter((run) => run.shots.some(isBusy)).forEach((run) => void watch(run.handle));
 }
 
-export async function start(work: Work, shots: Shot[], sampleOf: (shot: Shot) => string): Promise<string> {
+export async function start(work: Work, shots: Shot[]): Promise<string> {
   const run: Run = { handle: crypto.randomUUID(), at: Date.now(), origin: "staff", work, shots };
-  trouble.value = "";
+  trouble.value = null;
   put(run);
-  if (inDraft()) {
-    void pretend(run, sampleOf);
-    return run.handle;
-  }
   try {
-    const asked = shots.map(({ key, product, title, before }) => ({ key, product, title, before }));
-    const answer = await inTurn(run.handle, () => call("start", { handle: run.handle, work, shots: asked, use: use.value }));
+    const answer = await inTurn(run.handle, () => call("start", { handle: run.handle, work, shots }));
     put(answer.run);
   } catch (error) {
     forget(run.handle);
@@ -121,18 +92,6 @@ export async function decide(
     product = "",
   }: { add?: string[]; drop?: string[]; first?: boolean; product?: string },
 ) {
-  if (inDraft()) {
-    await pause(700);
-    const now = here.value.find((entry) => entry.handle === run.handle) ?? run;
-    const shots = now.shots
-      .filter((shot) => !drop.includes(shot.key))
-      .map((shot): Shot =>
-        add.includes(shot.key) ? { ...shot, state: "added", product: shot.product || product } : shot,
-      );
-    if (shots.length > 0) put({ ...now, shots });
-    else forget(run.handle);
-    return;
-  }
   const answer = await inTurn(run.handle, () =>
     call("settle", { handle: run.handle, add, drop, first, product }),
   );
@@ -141,6 +100,4 @@ export async function decide(
   if (answer.error) throw new Error(answer.error);
 }
 
-export async function setAutomatic(rule: Automatic) {
-  if (!inDraft()) await call("automatic", rule);
-}
+export const setAutomatic = (rule: Automatic) => call("automatic", rule);

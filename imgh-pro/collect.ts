@@ -1,40 +1,47 @@
 import { lookAt, saveImages } from "./files";
-import { labelOf, lookUp, send, stepsOf } from "./imagenhub";
+import { labelOf, lookUp, send } from "./imagenhub";
 import { keepRun } from "./records";
-import { shotFor, type Run, type Shot } from "./work";
+import { describe, isPrint, shotFor, stepsOf, type Run, type Shot } from "./work";
 
 const LOST_AFTER = 5 * 60 * 1000;
 const MOST_SHOTS = 200;
 
 const lose = (shot: Shot, problem: string) => Object.assign(shot, { state: "failed", problem });
 
-async function takeFinished(key: string, run: Run, kit: string) {
+function whyLost(run: Run, shot: Shot): string {
+  if (isPrint(run.work))
+    return "The app lost sight of this one. Look for it in ImagenHub under Task history.";
+  return shot.step
+    ? "ImagenHub never got the next step of this one. Make it again."
+    : "ImagenHub never got this one, so it cost nothing. Make it again.";
+}
+
+async function takeFinished(key: string, run: Run) {
   const making = run.shots.filter((shot) => shot.state === "making");
   if (making.length === 0) return;
   const found = await lookUp(key, run);
-  const last = stepsOf(run.work).length - 1;
   const next: Shot[] = [];
   for (const shot of making) {
     const result = found.get(labelOf(shot));
     if (!result) {
-      if (Date.now() - (shot.sent ?? run.at) > LOST_AFTER)
-        lose(
-          shot,
-          shot.step
-            ? "ImagenHub never got the next step of this one. Make it again."
-            : "ImagenHub never got this one, so it cost nothing. Make it again.",
-        );
+      if (Date.now() - (shot.sent ?? run.at) > LOST_AFTER) lose(shot, whyLost(run, shot));
       continue;
     }
     if (!result.done) continue;
     const [first, ...others] = result.output;
     shot.credits += result.credits;
     if (result.problem || !first) {
+      if (first) shot.made = first;
       lose(shot, result.problem || "ImagenHub made no image for this one.");
       continue;
     }
+    if (isPrint(run.work)) {
+      // Too large for Files, so it stays in ImagenHub until staff download it.
+      Object.assign(shot, { state: "ready", made: first, url: result.small || first });
+      continue;
+    }
     const step = shot.step ?? 0;
-    if (step < last) {
+    if (!result.whole && step < stepsOf(run.work, shot).length - 1) {
       Object.assign(shot, { made: first, step: step + 1, sent: Date.now() });
       // Another page may have sent it already.
       if (!found.has(labelOf(shot))) next.push(shot);
@@ -42,19 +49,19 @@ async function takeFinished(key: string, run: Run, kit: string) {
     }
     Object.assign(shot, { state: "saving", made: first });
     others.slice(0, MOST_SHOTS - run.shots.length).forEach((made, index) => {
-      const more = shotFor(`${shot.key}-${index + 2}`, shot.product, shot.title, shot.before);
+      const more = shotFor(`${shot.key}-${index + 2}`, shot.product, shot.before, shot);
       run.shots.push({ ...more, state: "saving", made });
     });
   }
   if (next.length === 0) return;
   // Keep the run first: a stop in between then loses a step, and never pays for it twice.
   await keepRun(run);
-  await send(key, run, kit, next);
+  await send(key, run, next);
 }
 
 async function saveFinished(run: Run) {
   const fresh = run.shots.filter((shot) => shot.state === "saving" && !shot.file);
-  const results = await saveImages(fresh.map((shot) => ({ url: shot.made, alt: shot.title })));
+  const results = await saveImages(fresh.map((shot) => ({ url: shot.made, alt: describe(run.work, shot) })));
   results.forEach((result, index) => {
     if ("value" in result) fresh[index].file = result.value;
     else lose(fresh[index], result.problem);
@@ -72,9 +79,9 @@ async function showSaved(run: Run) {
   }
 }
 
-export async function collect(key: string, run: Run, kit: string): Promise<boolean> {
+export async function collect(key: string, run: Run): Promise<boolean> {
   const before = JSON.stringify(run.shots);
-  await takeFinished(key, run, kit);
+  await takeFinished(key, run);
   await showSaved(run);
   await saveFinished(run);
   return JSON.stringify(run.shots) !== before;

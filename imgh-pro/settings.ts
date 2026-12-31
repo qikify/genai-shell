@@ -1,14 +1,35 @@
-import { kit as all } from "./kits/all/settings";
-import { kit as batch } from "./kits/batch/settings";
-import { kit as editor } from "./kits/editor/settings";
-import type { Kit } from "./kits/kit";
-import { kit as looks } from "./kits/looks/settings";
+import type { Problem } from "./problems";
+import type { Finish } from "./tools";
 
-export const KITS = { looks, editor, batch, all };
+export interface Pinned {
+  kind: "template" | "workflow";
+  id: string;
+  name: string;
+  about?: string;
+  picture?: string;
+}
 
-export type Use = keyof typeof KITS;
+interface Settings {
+  title: string;
+  hidden: (Problem | "art")[];
+  look: Finish;
+  pinned: Pinned[];
+  onlyPinned: boolean;
+  models: string[];
+  most: number;
+  mainPhoto: boolean;
+  newProducts: boolean;
+}
 
-export const isUse = (value: unknown): value is Use =>
-  typeof value === "string" && Object.hasOwn(KITS, value);
-
-export const kitOf = (use: unknown): Kit => (isUse(use) ? KITS[use] : all);
+// The one file to change for a store. TAILOR.md says what each line does.
+export const settings: Settings = {
+  title: "imgh pro",
+  hidden: [],
+  look: { back: "smart", color: "#FFFFFF", size: "square", margin: 8 },
+  pinned: [],
+  onlyPinned: false,
+  models: ["nano-banana-3", "gpt-image-2.6-flare", "nano-banana-2-lite", "flux-3-klein"],
+  most: 100,
+  mainPhoto: false,
+  newProducts: true,
+};

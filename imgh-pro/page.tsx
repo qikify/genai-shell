@@ -1,105 +1,146 @@
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import Choose from "./choose";
+import { NewProducts, readRule } from "./automatic";
 import { goodsOf } from "./goods";
 import History from "./history";
-import type { Tab } from "./kits/kit";
-import Many from "./many";
+import Doing, { type Job } from "./job";
+import { readLook } from "./look";
+import { Mine } from "./looks";
 import One from "./one";
-import { Problem, reason } from "./parts";
-import { finishOpen, useRuns } from "./runs";
+import { many, Problem } from "./parts";
+import type { Pick } from "./picks";
+import { problemOf } from "./problems";
+import { awaiting, entriesOf, Results } from "./results";
+import { finishOpen, trouble, useRuns } from "./runs";
+import { settings } from "./settings";
 import { KeyCheck, Setup } from "./setup";
-import { promptOf, tell } from "./sidekick";
-import { kit as current, use } from "./use";
+import { guide, tell } from "./sidekick";
+import Start from "./start";
 import type { Store } from "./view";
 import type { Run, Work } from "./work";
 
-const LABELS: Record<Tab, string> = { many: "Many photos", one: "One photo", history: "History" };
+type Tab = "start" | "looks" | "editor" | "results";
 
-function Tabs({ store, runs }: { store: Store; runs: Run[] }) {
-  const kit = current.value;
-  const tab = useSignal(kit.tabs[0]);
-  const look = useSignal<Work | null>(null);
-  return (
-    <>
-      {kit.tabs.length > 1 && (
-        <s-tab-list accessibilityLabel={kit.title}>
-          {kit.tabs.map((name) => (
-            <s-tab key={name} selected={name === tab.value} onClick={() => (tab.value = name)}>
-              {LABELS[name]}
-            </s-tab>
-          ))}
-        </s-tab-list>
-      )}
-      {kit.tabs.includes("many") && (
-        <div hidden={tab.value !== "many"}>
-          <Many store={store} runs={runs} look={look.value} />
-        </div>
-      )}
-      {kit.tabs.includes("one") && (
-        <div hidden={tab.value !== "one"}>
-          <One store={store} />
-        </div>
-      )}
-      {tab.value === "history" && (
-        <History
-          runs={runs}
-          onReuse={(work) => {
-            look.value = { ...work };
-            tab.value = "many";
-          }}
-        />
-      )}
-    </>
-  );
-}
+const TABS: { value: Tab; label: string }[] = [
+  { value: "start", label: "Start" },
+  { value: "looks", label: "My looks" },
+  { value: "editor", label: "Photo editor" },
+  { value: "results", label: "Results" },
+];
+
+const headingOf = (job: Job | null) => {
+  if (!job) return "What do your photos need?";
+  if (!job.work) return "Turn a pet or a person into art";
+  return job.work.kind === "solve" ? problemOf(job.work.id).title : job.work.name;
+};
 
 export default function Page({ store, saved }: { store: Store; saved: Run[] }) {
-  const problem = useSignal("");
+  const tab = useSignal<Tab>("start");
+  const job = useSignal<Job | null>(null);
+  const problem = useSignal<unknown>(null);
   const sent = useSignal("");
+  const added = useSignal(0);
   const runs = useRuns(saved);
+  readRule(store.automatic);
+  readLook(store.look);
   useEffect(() => finishOpen(saved), []);
-  const now = use.value;
 
+  const now = tab.value;
+  const doing = job.value;
+  const entries = entriesOf(runs);
+  const goods = goodsOf(store.shelf);
+
+  const go = (next: Tab) => {
+    tab.value = next;
+    problem.value = null;
+    added.value = 0;
+  };
+  function begin(work: Work | null, picks: Pick[] = []) {
+    job.value = { key: Date.now(), work, picks };
+    go("start");
+  }
   async function tailor() {
-    problem.value = "";
-    const message = `${promptOf(now || "all")} for my store.`;
     try {
-      await tell(message);
-      sent.value = now || "";
-    } catch (error) {
-      problem.value = `Sidekick did not get it: ${reason(error)} Write it in the chat: ${message}`;
+      await tell(`${guide("TAILOR")} for my store.`);
+      sent.value = "Sent. Sidekick answers in the chat.";
+    } catch {
+      sent.value = `Sidekick did not get it. Write it in the chat: ${guide("TAILOR")} for my store.`;
     }
   }
 
   return (
-    <s-page heading={now ? current.value.title : "What do you want to make?"} inlineSize="large">
+    <s-page heading={now === "start" ? headingOf(doing) : settings.title} inlineSize="large">
       <div class="stack wide">
-        <Problem said={problem.value} />
         <KeyCheck />
-        {now && <Setup />}
-        {now ? (
-          <Tabs key={now} store={store} runs={runs} />
-        ) : (
-          <Choose
-            photos={goodsOf(store.shelf).flatMap((good) => good.photos.slice(0, 1))}
-            onProblem={(said) => (problem.value = said)}
-          />
-        )}
-        {!now && <Setup />}
-        {now && (
-          <div class="foot">
-            <s-button variant="tertiary" onClick={() => (use.value = "")}>
-              Change what this app does
-            </s-button>
+        <s-tab-list accessibilityLabel={settings.title}>
+          {TABS.map(({ value, label }) => (
+            <s-tab key={value} selected={value === now} onClick={() => go(value)}>
+              {value === "results" && entries.length > 0 ? `${label} (${entries.length})` : label}
+            </s-tab>
+          ))}
+        </s-tab-list>
+
+        {doing && (
+          <div class="stack" hidden={now !== "start"}>
             <span class="buttons">
-              {sent.value === now && <s-text color="subdued">Sent. Sidekick answers in the chat.</s-text>}
-              <s-button icon="compose" onClick={tailor}>
-                Tailor it to my store
+              <s-button variant="tertiary" icon="chevron-left" onClick={() => (job.value = null)}>
+                Back
               </s-button>
             </span>
+            <Doing
+              key={doing.key}
+              store={store}
+              runs={runs}
+              job={doing}
+              onBack={() => (job.value = null)}
+              onResults={() => go("results")}
+            />
           </div>
         )}
+        {!doing && now === "start" && (
+          <Start goods={goods} waiting={awaiting(entries)} onStart={begin} onResults={() => go("results")} />
+        )}
+        {now === "looks" && <Mine onPick={(work) => begin(work)} />}
+        <div hidden={now !== "editor"}>
+          <One store={store} />
+        </div>
+        {now === "results" && (
+          <div class="stack wide">
+            <Problem error={problem.value || trouble.value} />
+            {added.value > 0 && (
+              <s-banner tone="success" heading={`${many(added.value, "photo")} added to your products`} />
+            )}
+            {entries.length > 0 && (
+              <Results
+                entries={entries}
+                products={goods}
+                onAdded={(count) => (added.value += count)}
+                onProblem={(error) => (problem.value = error)}
+              />
+            )}
+            <NewProducts onProblem={(error) => (problem.value = error)} />
+            {runs.length > 0 ? (
+              <div class="stack">
+                <s-heading>Everything you made</s-heading>
+                <History runs={runs} onReuse={(work) => begin(work)} />
+              </div>
+            ) : (
+              <s-empty-state heading="Nothing made yet">
+                <s-paragraph>Your new photos wait here until you add them to your products.</s-paragraph>
+              </s-empty-state>
+            )}
+          </div>
+        )}
+        {now === "looks" && <Setup heading="Two steps to your own looks" />}
+
+        <div class="foot">
+          <span class="buttons">
+            <s-button variant="tertiary" icon="compose" onClick={tailor}>
+              Let Sidekick set this app up for my store
+            </s-button>
+          </span>
+          {sent.value && <s-text color="subdued">{sent.value}</s-text>}
+        </div>
       </div>
     </s-page>
   );

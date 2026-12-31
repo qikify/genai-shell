@@ -1,29 +1,30 @@
 import { useSignal } from "@preact/signals";
 import { useRef } from "preact/hooks";
 import { FinishFields } from "./finish";
-import { EVERY, Find, More, useGoods } from "./goods";
+import { EVERY, Find, More, useGoods, type Good } from "./goods";
+import { look } from "./look";
 import {
   call,
   credits,
   inDraft,
-  pause,
   Photos,
   Picture,
   Problem,
   ProductPicker,
-  reason,
   Shown,
   sized,
   UploadBox,
   useUploads,
   type Product,
 } from "./parts";
-import type { Tool } from "./kits/kit";
-import { finishSteps, priceOfSteps, sharpenSteps, type Finish } from "./tools";
-import { kit as current, use } from "./use";
+import { settings } from "./settings";
+import { Setup } from "./setup";
+import { finishSteps, priceOfSteps, sharpenSteps, standsUp, type Finish } from "./tools";
 import type { Store } from "./view";
 import { modelOf } from "./work";
 import { firstWish, wishCredits, WordsForm, type Wish } from "./words";
+
+type Tool = "finish" | "words" | "sharpen";
 
 interface Version {
   photo: string;
@@ -44,25 +45,26 @@ const TOOLS: Record<Tool, { label: string; note: string }> = {
   sharpen: { label: "Bigger and sharper", note: "For small or soft photos." },
 };
 
+const ORDER: Tool[] = ["finish", "words", "sharpen"];
 const NAMES: Record<Tool, string> = { finish: "Cleaned up", words: "Changed", sharpen: "Sharper" };
 
 export default function One({ store }: { store: Store }) {
-  const kit = current.value;
   const uploads = useUploads();
   const versions = useSignal<Version[]>([]);
   const at = useSignal(0);
   const before = useSignal(false);
-  const tool = useSignal<Tool>(kit.tools[0]);
-  const finish = useSignal<Finish>({ back: "white", color: kit.color, size: kit.size, margin: kit.margin });
+  const tool = useSignal<Tool>("finish");
+  const finish = useSignal<Finish>(look.value);
   const wish = useSignal<Wish>(firstWish());
   const fresh = useSignal(false);
   const busy = useSignal<"" | "make" | "save">("");
   const product = useSignal<Product | null>(null);
-  const first = useSignal(kit.mainPhoto);
+  const first = useSignal(settings.mainPhoto);
   const saved = useSignal("");
-  const problem = useSignal("");
-  const owners = useRef(new Map<string, Product>());
-  const shelf = useGoods(store.shelf, EVERY, (message) => (problem.value = message));
+  const setup = useSignal(false);
+  const problem = useSignal<unknown>(null);
+  const owners = useRef(new Map<string, Good>());
+  const shelf = useGoods(store.shelf, EVERY, (error) => (problem.value = error));
 
   const now: Version | undefined = versions.value[at.value];
   const shownUrl = (version?: Version) => (version ? uploads.view(version.photo) : "");
@@ -72,7 +74,7 @@ export default function One({ store }: { store: Store }) {
     at.value = 0;
     before.value = false;
     saved.value = "";
-    problem.value = "";
+    problem.value = null;
     fresh.value = false;
     product.value = owners.current.get(photo) ?? null;
   }
@@ -82,37 +84,27 @@ export default function One({ store }: { store: Store }) {
     at.value = 0;
     product.value = null;
     saved.value = "";
-    problem.value = "";
+    problem.value = null;
   }
 
-  const samples = () => {
-    const from = product.value ?? shelf.goods.find((good) => good.photos.length > 1) ?? shelf.goods[0];
-    return from?.photos ?? [];
-  };
-
   async function make(name: Tool, body: object) {
-    problem.value = "";
+    if (inDraft()) {
+      setup.value = true;
+      return;
+    }
+    problem.value = null;
     saved.value = "";
     before.value = false;
     busy.value = "make";
     try {
       const photos = now ? [now.made || (await uploads.saved(now.photo))] : [];
-      let url = "";
-      if (inDraft()) {
-        await pause(1600);
-        url = samples()[versions.value.length % Math.max(1, samples().length)] ?? shownUrl(now);
-      } else {
-        url = (await call("generate", { tool: name, photos, use: use.value, ...body })).url;
-      }
+      const { url } = await call("generate", { tool: name, photos, ...body });
       const kept = versions.value.slice(0, at.value + 1);
-      versions.value = [
-        ...kept,
-        { photo: url, made: inDraft() ? "" : url, file: "", name: now ? NAMES[name] : "New image" },
-      ];
+      versions.value = [...kept, { photo: url, made: url, file: "", name: now ? NAMES[name] : "New image" }];
       at.value = kept.length;
       fresh.value = false;
     } catch (error) {
-      problem.value = reason(error);
+      problem.value = error;
     } finally {
       busy.value = "";
     }
@@ -132,31 +124,30 @@ export default function One({ store }: { store: Store }) {
       const { file, url } = await keep(version);
       swap(version, { file, photo: url });
     } catch (error) {
-      problem.value = reason(error);
+      problem.value = error;
     }
   }
 
   async function save() {
-    if (!now?.made && !inDraft()) return;
-    problem.value = "";
+    if (!now?.made) return;
+    problem.value = null;
     busy.value = "save";
     try {
-      if (inDraft()) await pause(900);
-      else {
-        const { file, url } = await keep(now!, { product: product.value?.id, first: first.value });
-        swap(now!, { file, photo: url });
-      }
+      const { file, url } = await keep(now, { product: product.value?.id, first: first.value });
+      swap(now, { file, photo: url });
       saved.value = product.value ? `Added to ${product.value.title}` : "Saved in Files";
     } catch (error) {
-      problem.value = reason(error);
+      problem.value = error;
     } finally {
       busy.value = "";
     }
   }
 
+  const good = now ? owners.current.get(versions.value[0].photo) : undefined;
+  const stands = good ? standsUp(good.title, good.type) : false;
   const price =
     tool.value === "finish"
-      ? priceOfSteps(finishSteps(finish.value))
+      ? priceOfSteps(finishSteps(finish.value, stands))
       : tool.value === "sharpen"
         ? priceOfSteps(sharpenSteps())
         : wishCredits(wish.value, now !== undefined);
@@ -166,24 +157,24 @@ export default function One({ store }: { store: Store }) {
     return (
       <div class="room">
         <div class="studio">
-          <Problem said={problem.value} />
-          <UploadBox
-            uploads={uploads}
-            label="Upload a photo to work on"
-            onPick={open}
-            onFail={(_, message) => {
-              close();
-              problem.value = message;
-            }}
-          />
-          {kit.tools.includes("words") && (
-            <div class="foot note">
-              <s-text>No photo yet? Describe the image you want.</s-text>
-              <s-button icon="compose" onClick={() => (fresh.value = true)}>
-                Start from words
-              </s-button>
-            </div>
+          <Problem error={problem.value} />
+          {!inDraft() && (
+            <UploadBox
+              uploads={uploads}
+              label="Upload a photo to work on"
+              onPick={open}
+              onFail={(_, message) => {
+                close();
+                problem.value = message;
+              }}
+            />
           )}
+          <div class="foot note">
+            <s-text>No photo yet? Describe the image you want.</s-text>
+            <s-button icon="compose" onClick={() => (fresh.value = true)}>
+              Start from words
+            </s-button>
+          </div>
           {store.earlier.length > 0 && (
             <Photos
               title="Images you made"
@@ -213,16 +204,17 @@ export default function One({ store }: { store: Store }) {
   return (
     <div class="room">
       <div class="studio">
-        <Problem said={problem.value} />
+        <Problem error={problem.value} />
         <div class="form">
           <div class="stack">
-            {now && kit.tools.length > 1 && (
+            {now && (
               <s-choice-list
+                name="tool"
                 label="What do you want to do?"
                 values={[tool.value]}
                 onChange={(event) => (tool.value = event.currentTarget.values[0] as Tool)}
               >
-                {kit.tools.map((name) => (
+                {ORDER.map((name) => (
                   <s-choice key={name} value={name}>
                     {TOOLS[name].label}
                     <s-text slot="details" color="subdued">
@@ -264,13 +256,14 @@ export default function One({ store }: { store: Store }) {
                 disabled={missing}
                 onClick={() =>
                   now
-                    ? make(tool.value, { finish: finish.value, ...wish.value })
+                    ? make(tool.value, { finish: finish.value, stands, ...wish.value })
                     : make("words", { ...wish.value })
                 }
               >
                 Make image
               </s-button>
             </div>
+            {setup.value && <Setup heading="Two steps to edit your own photos" />}
           </div>
 
           <div class="stack">
@@ -304,7 +297,6 @@ export default function One({ store }: { store: Store }) {
                 <s-text color="subdued">Your image shows here</s-text>
               </div>
             )}
-            {inDraft() && at.value > 0 && <s-text color="subdued">This is a sample</s-text>}
             {versions.value.length > 1 && (
               <div class="strip">
                 {versions.value.map((version, index) => (

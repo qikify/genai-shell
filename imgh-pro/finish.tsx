@@ -32,7 +32,7 @@ export function FinishFields({
         />
       )}
       <s-select
-        label="Size"
+        label="Shape"
         value={finish.size}
         onChange={(event) => set({ size: event.currentTarget.value as Size })}
       >

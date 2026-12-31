@@ -1,6 +1,7 @@
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { APP } from "./home";
+import { APP, SITE } from "./home";
+import type { Help } from "./work";
 
 export interface Product {
   id: string;
@@ -22,7 +23,8 @@ export interface Row {
   ratio?: string;
 }
 
-type Call = "looks" | "generate" | "attach" | "start" | "check" | "settle" | "automatic" | "use" | "key";
+type Call =
+  "looks" | "generate" | "attach" | "start" | "check" | "settle" | "automatic" | "look" | "key" | "colors";
 
 export const inDraft = () => shopify.route(APP).includes("/drafts/");
 
@@ -36,7 +38,14 @@ export const credits = (count: number) => many(Math.round(count), "credit");
 export const sized = (url: string, width: number) =>
   url.startsWith("https://cdn.shopify.com/") ? `${url}${url.includes("?") ? "&" : "?"}width=${width}` : url;
 
-export const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+class Stopped extends Error {
+  constructor(
+    message: string,
+    readonly help: Help,
+  ) {
+    super(message);
+  }
+}
 
 export async function call(name: Call, body: object = {}): Promise<any> {
   const reply = await fetch(shopify.route(`${APP}/api/${name}`), {
@@ -45,16 +54,48 @@ export async function call(name: Call, body: object = {}): Promise<any> {
     body: JSON.stringify(body),
   });
   const data = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(data.error ?? "That did not work. Try again in a minute.");
+  if (!reply.ok)
+    throw new Stopped(data.error ?? "That did not work. Try again in a minute.", data.help ?? "");
   return data;
 }
 
-export const Problem = ({ said }: { said: string }) =>
-  said ? (
-    <s-banner tone="critical" heading="That did not work">
-      <s-paragraph>{said}</s-paragraph>
-    </s-banner>
+export const stopped = (message: string, help: Help = ""): Error => new Stopped(message, help);
+
+const WAYS: Record<Exclude<Help, "">, { label: string; page: string }> = {
+  key: { label: "Open my API keys", page: "api-keys" },
+  limit: { label: "Raise the key's limit", page: "api-keys" },
+  credits: { label: "Add credits", page: "subscription" },
+  plan: { label: "See the plans", page: "subscription" },
+};
+
+export const Way = ({ help }: { help?: Help }) =>
+  help ? (
+    <s-button href={`${SITE}/${WAYS[help].page}`} target="_blank">
+      {WAYS[help].label}
+    </s-button>
   ) : null;
+
+export function Problem({ error }: { error: unknown }) {
+  if (!error) return null;
+  return (
+    <s-banner tone="critical" heading="That did not work">
+      <div class="stack tight">
+        <s-paragraph>{error instanceof Error ? error.message : String(error)}</s-paragraph>
+        <span class="buttons">
+          <Way help={error instanceof Stopped ? error.help : ""} />
+        </span>
+      </div>
+    </s-banner>
+  );
+}
+
+// How wide and tall a photo is. A small copy has the same shape.
+export async function measure(url: string): Promise<{ wide: number; tall: number }> {
+  const image = new (globalThis as any).Image();
+  image.src = sized(url, 200);
+  await image.decode();
+  return { wide: image.naturalWidth, tall: image.naturalHeight };
+}
 
 interface Upload {
   token: string;

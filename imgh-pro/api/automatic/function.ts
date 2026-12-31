@@ -1,5 +1,5 @@
 import { patient } from "../../patient";
-import { readWork } from "../../work";
+import { readWork, runsAlone } from "../../work";
 
 export const scopes = ["read_products"];
 export const maxDuration = 60;
@@ -23,7 +23,11 @@ export default {
     const body = await request.json();
     const on = body.on === true;
     const work = readWork(body.work);
-    if (on && !work) return Response.json({ error: "Choose a look first." }, { status: 422 });
+    if (on && !(work && runsAlone(work)))
+      return Response.json(
+        { error: "Choose something that needs no answer for each product." },
+        { status: 422 },
+      );
     const { shop } = await patient(() => shopify.graphql(SHOP));
     const { metafieldsSet } = await patient(() =>
       shopify.graphql(KEEP, {

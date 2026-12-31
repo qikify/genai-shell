@@ -45,7 +45,11 @@ If Sidekick cannot open the link, download the zip from the [latest release](htt
 
 ### imgh pro
 
-One app that first asks "What do you want to make?": reuse a look, edit one photo, fix many photos, all of ImagenHub, or something else. Paste this prompt:
+For a merchant who knows nothing about ImagenHub. The first screen shows what can be wrong with a photo: a messy background, a hand in it, text on it, small or blurry, only one photo, no print file and so on, each with a before and after. Pick one, choose the products, press the button. The recipe behind it is ready: which ImagenHub tools and models, in which order, and the prompt. The price is ImagenHub's own price list, step by step, and shows before the press. A result that is not right has one-press remedies, and own words can be added on top.
+
+It also looks at the main photos of the store for free and says what it would fix. Saved templates and workflows, the photo editor, and a switch for new products are in it too.
+
+Paste this prompt:
 
 ```text
 Build me an ImagenHub app. Follow START.md in this kit (use the attached zip if there is one): https://github.com/qikify/genai-shell/releases/latest/download/imgh-pro.zip
@@ -57,9 +61,9 @@ If Sidekick does not follow `START.md`, send this one:
 Build me an ImagenHub app from this zip (use the attached zip if there is one): https://github.com/qikify/genai-shell/releases/latest/download/imgh-pro.zip
 
 1. Start a new draft named "imgh pro" with an app named imgh-pro. If that app exists, ask whether to replace it. To replace it, delete its old files first but keep the client_id and resource_prefix lines of its shopify.app.toml.
-2. Copy every file of this kit into the app's folder exactly as it is, in the same folders. Do not rewrite, shorten, reformat or add files. If the app's resource_prefix is not imgh, write it in place of imgh in every file. If the app's folder is not imgh-pro, write its name in home.ts.
+2. Copy every file of this kit into the app's folder exactly as it is, in the same folders, the pictures in assets included. Do not rewrite, shorten, reformat or add files. If the app's resource_prefix is not imgh, write it in place of imgh in every file. If the app's folder is not imgh-pro, write its name in home.ts.
 3. Run your check. If it flags a line, change only that line, with the smallest edit.
-4. Do not ask what the app is for. The app's first screen asks.
+4. Do not ask what the app is for. Its first screen shows what can be wrong with a photo, and I pick.
 5. Do not apply. Tell me: open the app, press Get my key, then Add my key, then Apply. Never ask me for the key in the chat.
 
 End with the files you saved and any line you changed.
@@ -70,5 +74,5 @@ End with the files you saved and any line you changed.
 - `core/`: what both templates share. The models, the pieces of the screen, the functions for one image, and `AGENTS.md`, which tells Sidekick how to call ImagenHub when a merchant asks for changes.
 - `trial/`: its `page.tsx` and scene pictures.
 - `full/`: its pages, the functions for many products and new products, and `BULK.md`, which explains them to Sidekick. A file here replaces the one of the same name in `core/`.
-- `imgh-pro/`: the imgh pro template, with a prompt and settings for each use in `kits/`. `./pack.sh` writes it to `dist/imgh-pro.zip`.
+- `imgh-pro/`: the imgh pro template. `problems.ts` holds the problems and their recipes, `settings.ts` is the one file to change for a store, and `AGENTS.md`, `TAILOR.md` and `EXTEND.md` tell Sidekick how. `./pack.sh` writes it to `dist/imgh-pro.zip`.
 - `./pack.sh`: writes both zips into `dist/`. Attach them to a new release to publish them, since the prompts always load the latest one.
