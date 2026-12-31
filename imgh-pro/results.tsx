@@ -1,9 +1,20 @@
 import { useSignal } from "@preact/signals";
+import type { ComponentChildren } from "preact";
 import { credits, many, Picture, ProductPicker, sized, Way, type Product } from "./parts";
 import { draws, remediesFor, type Solve } from "./problems";
 import { decide, start } from "./runs";
 import { settings } from "./settings";
-import { describe, isBusy, isPrint, priceOf, shotFor, type Run, type Shot, type Work } from "./work";
+import {
+  describe,
+  isBanner,
+  isBusy,
+  isPrint,
+  priceOf,
+  shotFor,
+  type Run,
+  type Shot,
+  type Work,
+} from "./work";
 
 export interface Entry {
   run: Run;
@@ -13,12 +24,15 @@ export interface Entry {
 export const entriesOf = (runs: Run[]): Entry[] =>
   runs.flatMap((run) => run.shots.filter((shot) => shot.state !== "added").map((shot) => ({ run, shot })));
 
+// Nothing left to decide: it is in Files, or waits to be downloaded.
+const isDone = ({ run, shot }: Entry) => shot.state === "ready" && (isBanner(run.work) || !shot.file);
+
 // What the first screen says about photos that are not on a product yet.
 export function awaiting(entries: Entry[]): string {
-  const count = (test: (shot: Shot) => boolean) => entries.filter(({ shot }) => test(shot)).length;
-  const ready = count((shot) => shot.state === "ready");
-  const busy = count(isBusy);
-  const failed = count((shot) => shot.state === "failed");
+  const count = (test: (entry: Entry) => boolean) => entries.filter(test).length;
+  const ready = count((entry) => entry.shot.state === "ready" && !isDone(entry));
+  const busy = count(({ shot }) => isBusy(shot));
+  const failed = count(({ shot }) => shot.state === "failed");
   return [
     ready > 0 && `${many(ready, "photo")} waiting for your yes`,
     busy > 0 && `${many(busy, "photo")} on the way`,
@@ -43,9 +57,10 @@ export function Compare({
   thing?: string;
   told?: boolean;
 }) {
+  const alone = before === "" && (!shot || shot.bare === true);
   return (
-    <div class="pair close">
-      <Picture url={sized(before, 700)} alt="Before" waiting="Saving your photo" />
+    <div class={alone ? "alone" : "pair close"}>
+      {!alone && <Picture url={sized(before, 700)} alt="Before" waiting="Saving your photo" />}
       {shot?.state === "failed" ? (
         <div class="picture center said">
           <s-text color="subdued">{told ? "Not made" : shot.problem}</s-text>
@@ -96,11 +111,11 @@ function NotRight({ entry, onAgain }: { entry: Entry; onAgain: (work: Work) => P
     return each === null ? "" : credits(each);
   };
   const solve = run.work.kind === "solve" ? run.work : null;
-  const ways = solve ? remediesFor(solve) : [{ label: "Make it again", work: run.work }];
+  const ways = solve ? remediesFor(solve, shot) : [{ label: "Make it again", work: run.work }];
   const worded = (work: Solve): Solve => ({
     ...work,
     more: [work.more, said.value.trim()].filter(Boolean).join(". "),
-    ...(!draws(work) && { other: !work.other }),
+    ...(!draws(work, shot) && { other: !work.other }),
   });
   return (
     <div class="note stack tight">
@@ -136,6 +151,19 @@ function NotRight({ entry, onAgain }: { entry: Entry; onAgain: (work: Work) => P
   );
 }
 
+function Note({ children, url }: { children: ComponentChildren; url?: string }) {
+  return (
+    <div class="foot note">
+      <s-text>{children}</s-text>
+      {url && (
+        <s-button href={url} target="_blank" icon="download">
+          Download
+        </s-button>
+      )}
+    </div>
+  );
+}
+
 function Card({
   entry,
   products,
@@ -153,7 +181,10 @@ function Card({
 }) {
   const { run, shot } = entry;
   const open = useSignal(false);
-  const print = isPrint(run.work);
+  const done = isDone(entry);
+  const { work } = run;
+  // Google wants pictures made by AI to say so inside the file, and this one does.
+  const labelled = work.kind === "solve" && work.id === "rejected" && draws(work, shot);
   return (
     <div class="stack tight">
       <Compare shot={shot} before={shot.before} told={told} />
@@ -180,15 +211,20 @@ function Card({
         <s-button variant="tertiary" icon="x" accessibilityLabel="Leave this one out" onClick={onDrop} />
       </div>
       {open.value && shot.state === "ready" && <NotRight entry={entry} onAgain={onAgain} />}
-      {print && shot.state === "ready" && (
-        <div class="foot note">
-          <s-text>Download it now. ImagenHub keeps it for 7 days.</s-text>
-          <s-button href={shot.made} target="_blank" icon="download">
-            Download
-          </s-button>
-        </div>
+      {labelled && shot.state === "ready" && (
+        <Note>
+          AI drew this one, and the file carries the label that Google asks for. Another editor may take it
+          out.
+        </Note>
       )}
-      {!print && shot.state === "ready" && !shot.product && (
+      {done && (
+        <Note url={shot.file ? shot.url : shot.made}>
+          {shot.file
+            ? "It is in your store's Files, ready for your theme."
+            : `${isPrint(work) ? "" : "It is too large for Shopify Files. "}Download it now. ImagenHub keeps it for 7 days.`}
+        </Note>
+      )}
+      {!done && shot.state === "ready" && !shot.product && (
         <ProductPicker
           id={`to-${run.handle}-${shot.key}`}
           label="Saved in Files. Add it to a product"
@@ -204,12 +240,14 @@ function Card({
 export function Results({
   entries,
   products,
+  thing = "photo",
   onAgain,
   onAdded,
   onProblem,
 }: {
   entries: Entry[];
   products: Product[];
+  thing?: string;
   onAgain?: (handle: string) => void;
   onAdded: (count: number, work: Work) => void;
   onProblem: (error: unknown) => void;
@@ -219,7 +257,7 @@ export function Results({
   const busy = entries.filter(({ shot }) => isBusy(shot)).length;
   const ready = entries.filter(({ shot }) => shot.state === "ready");
   const failed = entries.filter(({ shot }) => shot.state === "failed");
-  const addable = ready.filter(({ run, shot }) => shot.product && !isPrint(run.work));
+  const addable = ready.filter((entry) => entry.shot.product && !isDone(entry));
   // One reason for many photos, such as no credits left, is said once.
   const reasons = new Set(failed.map(({ shot }) => shot.problem));
   const reason = failed.length > 1 && reasons.size === 1 ? failed[0].shot : null;
@@ -257,6 +295,7 @@ export function Results({
       }
     });
 
+  const shown = entries.filter(({ shot }) => pictureOf(shot)).length;
   const drop = (some: Entry[]) =>
     attempt(async () => {
       for (const { run, keys } of groupByRun(some)) await decide(run, { drop: keys });
@@ -267,18 +306,18 @@ export function Results({
       <div class="stack tight">
         <s-heading>
           {busy > 0
-            ? `${entries.filter(({ shot }) => pictureOf(shot)).length} of ${many(entries.length, "photo")} ready`
-            : `${many(ready.length, "photo")} ready${failed.length > 0 ? `, ${failed.length} did not work` : ""}`}
+            ? `${shown} of ${many(entries.length, thing)} ready`
+            : `${many(ready.length, thing)} ready${failed.length > 0 ? `, ${failed.length} did not work` : ""}`}
         </s-heading>
         {busy > 0 && (
           <>
             <s-progress
-              value={entries.length - busy}
+              value={shown + failed.length}
               max={entries.length}
-              accessibilityLabel="Photos ready"
+              accessibilityLabel={`${many(entries.length, thing)} on the way`}
             />
             <s-text color="subdued">
-              You can close this page. The photos are made anyway and wait here for you.
+              {`You can close this page. The ${thing}s are made anyway and wait here for you.`}
             </s-text>
           </>
         )}

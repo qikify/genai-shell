@@ -1,7 +1,7 @@
 import { answerFor, Refused, send } from "../../imagenhub";
 import { keepRun } from "../../records";
 import { settings } from "../../settings";
-import { isUuid, MOST, readWork, shotFor, type Run } from "../../work";
+import { isBanner, isUuid, MOST, readWork, shotFor, type Run } from "../../work";
 
 export const scopes = ["write_metaobjects"];
 export const allowedHosts = ["api.imagenhub.ai"];
@@ -23,7 +23,9 @@ export default {
         (shot) =>
           /^[a-z0-9]{1,12}$/.test(shot.key) &&
           /^(gid:\/\/shopify\/Product\/\d+)?$/.test(shot.product) &&
-          String(shot.before).startsWith("https://cdn.shopify.com/"),
+          // Only a banner can start from nothing.
+          (String(shot.before).startsWith("https://cdn.shopify.com/") ||
+            (shot.before === "" && shot.bare === true && isBanner(work))),
       )
       .map((shot) => shotFor(shot.key, shot.product, shot.before, shot));
     const most = Math.min(settings.most, MOST);

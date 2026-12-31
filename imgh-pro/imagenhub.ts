@@ -1,6 +1,6 @@
 import { KIT } from "./home";
 import { recipeOf } from "./problems";
-import { FIXES, given, photos, text, type Inputs, type Step } from "./tools";
+import { endOf, FIXES, given, photos, text, type Inputs, type Step } from "./tools";
 import { isPrint, modelOf, PRODUCT, stepsOf, type Help, type Run, type Shot } from "./work";
 
 const API = "https://api.imagenhub.ai/api";
@@ -151,6 +151,23 @@ const filled = (values: Record<string, string>, title: string) =>
 
 export const labelOf = (shot: Shot, step = shot.step ?? 0) => (step > 0 ? `${shot.key}.${step}` : shot.key);
 
+const WRITER = /^openai\/gpt-image-2/;
+
+// GPT Image also charges for the size of the photo, and its price list is for one of 1024 x 1024.
+const slim = (url: string, { wide = 1, tall = 1 }: Shot) =>
+  url.startsWith("https://cdn.shopify.com/")
+    ? `${url}${url.includes("?") ? "&" : "?"}width=${Math.round(1024 * Math.min(1, wide / tall))}`
+    : url;
+
+// The picture a step works on, and the one that goes behind it.
+function picturesFor({ on, behind }: Step, last: string, kept: Record<number, string> = {}) {
+  const from = on === undefined ? last : kept[on];
+  return {
+    ...(from && { image_urls: photos([from]) }),
+    ...(behind !== undefined && { ref_urls: photos([kept[behind]]) }),
+  };
+}
+
 interface Order {
   path: string;
   body: object;
@@ -180,7 +197,7 @@ function orderFor(run: Run, shot: Shot, template: string): Order {
       },
     };
   }
-  const photo = { image_urls: photos([shot.before]) };
+  const photo = shot.before ? { image_urls: photos([shot.before]) } : {};
   if (work.kind === "template") {
     const _variables = filled(work.values, shot.title);
     return { path: "/process", body: { template_id: work.id, _variables, ...photo, metadata } };
@@ -200,7 +217,7 @@ function orderFor(run: Run, shot: Shot, template: string): Order {
         model_name: edit.name,
         ...given(edit.inputs(work.choices)),
         prompt: text(work.asIs ? said : `${wish}.${what} ${KEEP_IT}`),
-        ...photo,
+        image_urls: photos([WRITER.test(edit.name) ? slim(shot.before, shot) : shot.before]),
         metadata,
       },
     };
@@ -208,12 +225,13 @@ function orderFor(run: Run, shot: Shot, template: string): Order {
   const at = shot.step ?? 0;
   const prompt = work.kind === "solve" && at === 0 ? recipeOf(work, shot).prompt : "";
   const words = prompt ? { prompt: text(prompt) } : {};
-  if (template) return { path: "/process", body: { template_id: template, ...words, ...photo, metadata } };
   const step = stepsOf(work, shot)[at];
-  const image_urls = photos([shot.made || shot.before]);
+  const first = WRITER.test(step.model) && shot.before ? slim(shot.before, shot) : shot.before;
+  const pictures = picturesFor(step, at === 0 ? first : shot.made, shot.kept);
+  if (template) return { path: "/process", body: { template_id: template, ...words, ...pictures, metadata } };
   return {
     path: "/process",
-    body: { model_name: step.model, ...step.inputs, ...words, image_urls, metadata },
+    body: { model_name: step.model, ...step.inputs, ...words, ...pictures, metadata },
   };
 }
 
@@ -223,13 +241,19 @@ export async function send(
   shots = run.shots.filter((shot) => shot.state === "making"),
 ): Promise<void> {
   const templates = new Map<string, string>();
+  // The steps that can go in one request from here on. In the middle of them, they already go one by one.
+  const together = (shot: Shot): Step[] => {
+    const steps = stepsOf(run.work, shot);
+    const at = shot.step ?? 0;
+    return at === 0 || endOf(steps, at - 1) === at - 1 ? steps.slice(at, endOf(steps, at) + 1) : [];
+  };
   const nameFor = (shot: Shot) => {
-    const steps = shot.step ? [] : stepsOf(run.work, shot);
+    const steps = together(shot);
     return steps.length > 1 ? nameOf(steps) : "";
   };
   for (const shot of shots) {
     const name = nameFor(shot);
-    if (name && !templates.has(name)) templates.set(name, await templateFor(key, stepsOf(run.work, shot)));
+    if (name && !templates.has(name)) templates.set(name, await templateFor(key, together(shot)));
   }
   const line = [...shots];
   let stop: Refused | null = null;
@@ -331,12 +355,16 @@ export async function makeOne(key: string, body: object): Promise<{ url: string;
 }
 
 export async function makeSteps(key: string, photo: string, steps: Step[]) {
-  const template = steps.length > 1 ? await templateFor(key, steps) : "";
-  if (template) return makeOne(key, { template_id: template, image_urls: photos([photo]) });
   const result = { url: photo, credits: 0 };
-  for (const step of steps) {
-    const body = { model_name: step.model, ...step.inputs, image_urls: photos([result.url]) };
-    const { url, credits } = await makeOne(key, body);
+  const kept: Record<number, string> = {};
+  for (let at = 0; at < steps.length;) {
+    const end = endOf(steps, at);
+    const template = end > at ? await templateFor(key, steps.slice(at, end + 1)) : "";
+    const step = steps[at];
+    const what = template ? { template_id: template } : { model_name: step.model, ...step.inputs };
+    const { url, credits } = await makeOne(key, { ...what, ...picturesFor(step, result.url, kept) });
+    at = (template ? end : at) + 1;
+    kept[at - 1] = url;
     result.url = url;
     result.credits += credits;
   }

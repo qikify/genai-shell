@@ -44,6 +44,7 @@ export function Picks({
   uploads,
   picks,
   most,
+  optional = false,
   onNext,
   onProblem,
 }: {
@@ -54,6 +55,7 @@ export function Picks({
   uploads: Uploads;
   picks: Signal<Pick[]>;
   most: number;
+  optional?: boolean;
   onNext: () => void;
   onProblem: (error: unknown) => void;
 }) {
@@ -155,10 +157,12 @@ export function Picks({
       <div class="foot stay">
         <s-text color="subdued">
           {picked.length === 0
-            ? "Choose at least one"
+            ? optional
+              ? "Choose one, or go on without"
+              : "Choose at least one"
             : [`${picked.length} chosen`, full && "the most in one go", note].filter(Boolean).join(", ")}
         </s-text>
-        <s-button variant="primary" disabled={picked.length === 0} onClick={onNext}>
+        <s-button variant="primary" disabled={picked.length === 0 && !optional} onClick={onNext}>
           Next
         </s-button>
       </div>

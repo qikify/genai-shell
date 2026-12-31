@@ -25,7 +25,7 @@ interface Settings {
 export const settings: Settings = {
   title: "imgh pro",
   hidden: [],
-  look: { back: "smart", color: "#FFFFFF", size: "square", margin: 8 },
+  look: { back: "white", color: "#FFFFFF", shadow: "auto", size: "square", margin: 8 },
   pinned: [],
   onlyPinned: false,
   models: ["nano-banana-3", "gpt-image-2.6-flare", "nano-banana-2-lite", "flux-3-klein"],

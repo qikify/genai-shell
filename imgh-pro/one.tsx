@@ -1,5 +1,6 @@
 import { useSignal } from "@preact/signals";
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
+import { isBusy, lookAtAll, seenOf } from "./checkup";
 import { FinishFields } from "./finish";
 import { EVERY, Find, More, useGoods, type Good } from "./goods";
 import { look } from "./look";
@@ -144,10 +145,14 @@ export default function One({ store }: { store: Store }) {
   }
 
   const good = now ? owners.current.get(versions.value[0].photo) : undefined;
-  const stands = good ? standsUp(good.title, good.type) : false;
+  const photo = shownUrl(now);
+  useEffect(() => void lookAtAll([photo]), [photo]);
+  const found = seenOf(photo);
+  const stands = good ? standsUp(good.title, good.type) : true;
+  const kind = { stands, busy: found ? isBusy(found) : true, light: found?.light };
   const price =
     tool.value === "finish"
-      ? priceOfSteps(finishSteps(finish.value, stands))
+      ? priceOfSteps(finishSteps(finish.value, kind))
       : tool.value === "sharpen"
         ? priceOfSteps(sharpenSteps())
         : wishCredits(wish.value, now !== undefined);
@@ -256,7 +261,7 @@ export default function One({ store }: { store: Store }) {
                 disabled={missing}
                 onClick={() =>
                   now
-                    ? make(tool.value, { finish: finish.value, stands, ...wish.value })
+                    ? make(tool.value, { finish: finish.value, ...kind, ...wish.value })
                     : make("words", { ...wish.value })
                 }
               >

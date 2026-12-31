@@ -15,5 +15,7 @@ export async function openReview(): Promise<void> {
   await shopify.drafts.review(name);
 }
 
+export const NEW_KEY = `Start a draft with the ${APP.slice(1)} app in it and change none of its files. I want to put in another ImagenHub key when I review it.`;
+
 export const guide = (file: "TAILOR" | "EXTEND") =>
   `Open ${file}.md in the ${APP.slice(1)} app and follow it`;

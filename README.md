@@ -45,9 +45,11 @@ If Sidekick cannot open the link, download the zip from the [latest release](htt
 
 ### imgh pro
 
-For a merchant who knows nothing about ImagenHub. The first screen shows what can be wrong with a photo: a messy background, a hand in it, text on it, small or blurry, only one photo, no print file and so on, each with a before and after. Pick one, choose the products, press the button. The recipe behind it is ready: which ImagenHub tools and models, in which order, and the prompt. The price is ImagenHub's own price list, step by step, and shows before the press. A result that is not right has one-press remedies, and own words can be added on top.
+For a merchant who knows nothing about ImagenHub. The first screen shows what can be wrong with a photo: a messy background, a hand in it, text on it, a marketplace that rejects it, small or blurry, only one photo, no banner, no print file and so on, each with a real before and after. Pick one, choose the products, press the button. The recipe behind it is ready: which ImagenHub tools and models, in which order, and the prompt.
 
-It also looks at the main photos of the store for free and says what it would fix. Saved templates and workflows, the photo editor, and a switch for new products are in it too.
+The app looks at each photo first and picks the way that suits it. A photo with a plain background takes the cheapest steps, one on a table gets cut out in another way, and one that is too small is drawn again. The price is ImagenHub's own price list, step by step, and shows before the press. A result that is not right has one-press remedies, and own words can be added on top.
+
+It also looks at the main photos of the store for free and offers to fix all of them with one press. Saved templates and workflows, the photo editor, and a switch for new products are in it too.
 
 Paste this prompt:
 
@@ -75,4 +77,4 @@ End with the files you saved and any line you changed.
 - `trial/`: its `page.tsx` and scene pictures.
 - `full/`: its pages, the functions for many products and new products, and `BULK.md`, which explains them to Sidekick. A file here replaces the one of the same name in `core/`.
 - `imgh-pro/`: the imgh pro template. `problems.ts` holds the problems and their recipes, `settings.ts` is the one file to change for a store, and `AGENTS.md`, `TAILOR.md` and `EXTEND.md` tell Sidekick how. `./pack.sh` writes it to `dist/imgh-pro.zip`.
-- `./pack.sh`: writes both zips into `dist/`. Attach them to a new release to publish them, since the prompts always load the latest one.
+- `./pack.sh`: writes all three zips into `dist/`. Attach all three to a new release to publish them, since the prompts always load the latest one.

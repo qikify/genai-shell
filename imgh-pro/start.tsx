@@ -1,16 +1,25 @@
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { findings, lookOver, type Finding } from "./checkup";
+import { lookFor, lookOver, sayWhy } from "./checkup";
 import { Example } from "./examples";
 import type { Good } from "./goods";
 import { look } from "./look";
 import { credits, many, sized } from "./parts";
 import { mix, pickOf, type Pick } from "./picks";
-import { GROUPS, isProblem, problemOf, PROBLEMS, type Problem, type Solve } from "./problems";
+import {
+  bannerIn,
+  GROUPS,
+  isProblem,
+  pricesOf,
+  problemOf,
+  PROBLEMS,
+  type Problem,
+  type Solve,
+} from "./problems";
 import { settings } from "./settings";
 import { Setup } from "./setup";
 import { guide, tell } from "./sidekick";
-import { OWN_WORDS, priceOf, type Work } from "./work";
+import { OWN_WORDS, type Work } from "./work";
 import { firstWish } from "./words";
 
 type Card = Problem | "art";
@@ -19,7 +28,6 @@ const ART = {
   title: "Turn a pet or a person into art",
   line: "Oil painting, royal portrait, line art and more, from one photo",
 };
-const MOST_FOUND = 3;
 const MOST_LETTERS = 4000;
 
 const IDS = Object.keys(PROBLEMS).filter(isProblem);
@@ -41,22 +49,36 @@ const solveOf = (id: Problem): Solve => ({
 });
 
 const priceFor = (id: Card) => {
-  const price = id === "art" ? null : priceOf(solveOf(id));
-  return price === null ? "Price on each style" : `${credits(price)} a photo`;
+  if (id === "art") return "Price on each style";
+  const [low, high] = pricesOf(solveOf(id));
+  return `${low === high ? credits(low) : `${low} to ${credits(high)}`} a ${problemOf(id).thing ?? "photo"}`;
 };
 
-function Seen({ finding, onFix }: { finding: Finding; onFix: () => void }) {
+function Seen({
+  goods,
+  said,
+  why,
+  action,
+  onFix,
+}: {
+  goods: Good[];
+  said: string;
+  why?: string;
+  action: string;
+  onFix: () => void;
+}) {
   return (
     <div class="row">
       <span class="minis">
-        {finding.goods.slice(0, 3).map((good) => (
+        {goods.slice(0, 3).map((good) => (
           <img key={good.id} class="mini" src={sized(good.photos[0], 120)} alt={good.title} loading="lazy" />
         ))}
       </span>
-      <span class="grow">{finding.said}</span>
-      <s-button onClick={onFix}>
-        {problemOf(finding.problem).verb === "Fix" ? "Fix them" : "Make more"}
-      </s-button>
+      <span class="grow">
+        {said}
+        {why && <s-text color="subdued">{why}</s-text>}
+      </span>
+      <s-button onClick={onFix}>{action}</s-button>
     </div>
   );
 }
@@ -76,16 +98,30 @@ export default function Start({
   const sent = useSignal("");
   useEffect(() => void lookOver(goods), [goods.length]);
 
-  const found = findings(goods).filter(({ problem }) => !settings.hidden.includes(problem));
+  const found = lookFor(goods);
   const shown = goods.filter((good) => good.photos.length > 0).map(pickOf);
+  const offers = (id: Problem) => !settings.hidden.includes(id);
+  const poor = offers("match") ? found.any : [];
+  const single = offers("more") ? found.single : [];
+  const picksOf = (some: Good[]) => some.slice(0, settings.most).map(pickOf);
 
   // Photos the app can already tell have the problem come first. With no idea, staff choose.
   function open(id: Card) {
     if (id === "art") return onStart(null, []);
-    const { tries } = problemOf(id);
-    const seen = found.find((finding) => finding.problem === id)?.goods.map(pickOf) ?? [];
-    const known = id === "background" || id === "small" ? seen : seen.length > 0 ? seen : shown;
-    onStart(solveOf(id), mix(known, tries || (id === "small" ? 1 : 0)));
+    const known: Partial<Record<Problem, Pick[]>> = {
+      background: picksOf(found.busy),
+      small: picksOf(found.small),
+      match: found.any.length > 0 ? picksOf(found.any) : shown.slice(0, settings.most),
+      more: single.length > 0 ? picksOf(single).slice(0, 1) : mix(shown, 1),
+    };
+    onStart(solveOf(id), known[id] ?? mix(shown, problemOf(id).tries));
+  }
+
+  function ownWords() {
+    const said = words.value.trim();
+    const banner = offers("banner") ? bannerIn(said) : null;
+    if (banner) return onStart({ ...solveOf("banner"), ...banner }, []);
+    onStart({ kind: "words", name: OWN_WORDS, ...firstWish(said) }, mix(shown, 1));
   }
 
   async function askSidekick() {
@@ -107,7 +143,7 @@ export default function Start({
             <s-button onClick={onResults}>See them</s-button>
           </div>
         )}
-        {found.length > 0 && (
+        {(poor.length > 0 || single.length > 0) && (
           <div class="stack seen">
             <span class="grow">
               <s-heading>Seen in your store</s-heading>
@@ -115,18 +151,23 @@ export default function Start({
                 {`In the main photos of your newest ${many(shown.length, "product")}. Nothing was changed.`}
               </s-text>
             </span>
-            {found.slice(0, MOST_FOUND).map((finding) => (
+            {poor.length > 0 && (
               <Seen
-                key={finding.problem}
-                finding={finding}
-                onFix={() =>
-                  onStart(
-                    solveOf(finding.problem),
-                    finding.goods.slice(0, finding.problem === "more" ? 1 : settings.most).map(pickOf),
-                  )
-                }
+                goods={poor}
+                said={`${many(poor.length, "main photo")} could look better`}
+                why={sayWhy(found)}
+                action={poor.length === 1 ? "Fix it" : "Fix them"}
+                onFix={() => onStart(solveOf("match"), picksOf(poor))}
               />
-            ))}
+            )}
+            {single.length > 0 && (
+              <Seen
+                goods={single}
+                said={`${many(single.length, "product")} ${single.length === 1 ? "has" : "have"} only one photo`}
+                action="Make more"
+                onFix={() => open("more")}
+              />
+            )}
           </div>
         )}
         {GROUPS.map(({ value, title }) => {
@@ -167,12 +208,7 @@ export default function Start({
             }}
           />
           <span class="buttons">
-            <s-button
-              disabled={words.value.trim().length < 3}
-              onClick={() =>
-                onStart({ kind: "words", name: OWN_WORDS, ...firstWish(words.value.trim()) }, mix(shown, 1))
-              }
-            >
+            <s-button disabled={words.value.trim().length < 3} onClick={ownWords}>
               Make this photo
             </s-button>
             <s-button variant="tertiary" disabled={words.value.trim().length < 3} onClick={askSidekick}>

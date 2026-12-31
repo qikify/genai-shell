@@ -1,6 +1,7 @@
 import { lookAt, saveImages } from "./files";
 import { labelOf, lookUp, send } from "./imagenhub";
 import { keepRun } from "./records";
+import { endOf } from "./tools";
 import { describe, isPrint, shotFor, stepsOf, type Run, type Shot } from "./work";
 
 const LOST_AFTER = 5 * 60 * 1000;
@@ -40,9 +41,13 @@ async function takeFinished(key: string, run: Run) {
       Object.assign(shot, { state: "ready", made: first, url: result.small || first });
       continue;
     }
-    const step = shot.step ?? 0;
-    if (!result.whole && step < stepsOf(run.work, shot).length - 1) {
-      Object.assign(shot, { made: first, step: step + 1, sent: Date.now() });
+    const steps = stepsOf(run.work, shot);
+    const at = shot.step ?? 0;
+    const done = result.whole ? endOf(steps, at) : at;
+    if (done < steps.length - 1) {
+      const later = steps.some(({ on, behind }) => on === done || behind === done);
+      if (later) shot.kept = { ...shot.kept, [done]: first };
+      Object.assign(shot, { made: first, step: done + 1, sent: Date.now() });
       // Another page may have sent it already.
       if (!found.has(labelOf(shot))) next.push(shot);
       continue;
@@ -74,8 +79,8 @@ async function showSaved(run: Run) {
   for (const shot of saving) {
     const file = files.get(shot.file);
     if (file?.state === "ready") Object.assign(shot, { state: "ready", url: file.url });
-    if (file?.state === "failed")
-      lose(shot, "Shopify could not save this one, mostly because it is too large.");
+    // Mostly a print file that is too large for Files. The picture is fine, so staff download it.
+    if (file?.state === "failed") Object.assign(shot, { state: "ready", file: "", url: shot.made });
   }
 }
 

@@ -1,5 +1,6 @@
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
+import { Account } from "./account";
 import { NewProducts, readRule } from "./automatic";
 import { goodsOf } from "./goods";
 import History from "./history";
@@ -129,6 +130,7 @@ export default function Page({ store, saved }: { store: Store; saved: Run[] }) {
                 <s-paragraph>Your new photos wait here until you add them to your products.</s-paragraph>
               </s-empty-state>
             )}
+            <Account />
           </div>
         )}
         {now === "looks" && <Setup heading="Two steps to your own looks" />}

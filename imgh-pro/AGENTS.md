@@ -5,6 +5,7 @@ This app fixes and makes product photos with ImagenHub. A merchant who knows not
 ## The idea
 
 - **The merchant names the problem, the app brings the answer.** No recipe asks for a prompt. A question has options and a usual answer, so one press is enough.
+- **Each photo gets its own way.** The page looks at a photo before it says a price: is the background plain, is it too small. The merchant does not have to know the difference.
 - **Their own words come on top.** They are added to the recipe and never replace it.
 - **A result that is not right has a next step.** `remediesFor` turns the usual complaints into one press.
 - **The price is ImagenHub's price list, step by step.** The page adds up the steps and shows it before the press.
@@ -13,9 +14,9 @@ This app fixes and makes product photos with ImagenHub. A merchant who knows not
 
 - `problems.ts`: the problems, their questions, their recipes and what to do when a result is not right. Start here.
 - `settings.ts`: the one file to change for a store. `TAILOR.md` explains it. `EXTEND.md` is for wishes the app does not cover.
-- `start.tsx`: the first screen. `checkup.ts`: the free look at the store's main photos, done in the browser. `examples.tsx`: the before and after pictures in `assets/`.
+- `start.tsx`: the first screen. `checkup.ts`: the free look at photos, done in the browser. It finds what is wrong with the store's main photos, and it tells each recipe what kind of photo it gets. `examples.tsx`: the before and after pictures in `assets/`.
 - `job.tsx`: one problem, from the photos to the result. `picks.tsx`: choosing photos. `results.tsx`: before and after, the remedies, and the button that adds them.
-- `page.tsx`: the tabs. `one.tsx`: the photo editor. `looks.tsx`: saved templates and workflows, and ImagenHub's art styles. `history.tsx`: earlier runs. `setup.tsx`: the two steps to the key, and the check of the key after Apply.
+- `page.tsx`: the tabs. `one.tsx`: the photo editor. `looks.tsx`: saved templates and workflows, and ImagenHub's art styles. `history.tsx`: earlier runs. `account.tsx`: what was used in the last 7 days, and the way to another key. `setup.tsx`: the two steps to the key, and the check of the key after Apply.
 - `look.ts` and `finish.tsx`: the store's background, shape and margin. `automatic.tsx`: the switch for new products. `words.tsx`: a prompt with its model and settings. `goods.tsx`: finding products. `parts.tsx`: small pieces and the calls to the functions. `sidekick.ts`: messages to Sidekick, and the review screen.
 - `runs.ts`: what the page knows about runs. It starts them and asks how they are going.
 - `tools.ts`: every step with its inputs and credits. `models.ts`: the models a prompt can use.
@@ -36,20 +37,33 @@ Functions in `api/`:
 | `colors` | The colors some products are sold in | No |
 | `look` | Keeps the store's background, shape and margin | No |
 | `key` | One free read, to see if the key works | No |
+| `used` | What the account made and spent in the last 7 days | No |
 | `automatic` | Turns the switch for new products on or off | No |
 | `arrived` | A new product came in and the switch is on | Yes, 50 a day at most |
 | `sweep` | Every hour, does what `check` does while the page is closed | Only to finish what staff started |
 
 ## How a photo is made
 
-`recipeOf` gives the steps for one photo, and a prompt when the first step draws. There are two kinds:
+`recipeOf` gives the steps for one photo, and a prompt when the first step draws. What it needs to know about the photo is in `Asked`: `stands` (it gets a shadow), `busy` (the background is not one plain color), `small` (under 800 pixels) and `light` (up to 1.1 megapixels, which ImagenHub cuts out for 1 credit and not 2).
 
-- **Cut out**: cut out, resize, center with a margin, background. The product keeps its own pixels. Keep this order: another one leaves the old background in or cuts the margin off.
-- **Drawn**: Nano Banana 3 draws a new picture at 2K. When the product should end up alone, the last steps of the first kind follow.
+| The photo | What happens | Why |
+|---|---|---|
+| Plain background | Center on nothing, resize, center with a margin, background | Cheapest. The product keeps its own pixels. |
+| Busy background | Cut out, resize, white, center with a margin, background | Centering alone keeps the table or shelf under a product. The cut-out does not, but it leaves faint dots all over, so it goes on white before it is centered. |
+| Too small | Nano Banana 3 draws it again at 2K, then center and background | Enlarging a small photo to 2048 pixels makes a blur. |
 
-Several steps go to ImagenHub as one request. `templateFor` saves them once as a template named `Imgh pro: ...` in the merchant's account, and each photo then uses it with its own prompt. This matters: a free plan has 20 requests a day, and four steps sent one by one would use four. When the account does not keep the steps, `collect.ts` sends them one by one instead, and the result and the price are the same.
+Keep these orders. Others leave the old background in, or put the product small in a corner.
 
-A print file is the exception. `POST /batch/design/clone` and `/batch/design/redesign` take no label, so the shot keeps the id of its `task`. The file is too large for Shopify Files, so staff download it.
+- **A shadow on a color** takes three requests. ImagenHub sets a shadow on white only, so the shadow is made apart, gets the color, and the product goes on top. `on` and `behind` in a `Step` say which earlier picture it needs.
+- **For marketplaces** nothing follows after a drawing. Google wants pictures made by AI to carry a label inside the file. Nano Banana puts it in, and the photo editor's steps take it out.
+- **Words in a picture** are for GPT Image 2.6 Flare. It charges for the size of the photo too, so `slim` sends a copy of 1024 pixels, which is what its price list is for.
+- **A season** is one scene told in full, so every product of a set gets the same one.
+
+`checkup.ts` finds out about the photo from a copy of 800 pixels. When the photo may be larger than that, it asks Shopify for one line of it, 1 pixel high: the line only comes back that wide when the photo is. A photo it cannot read counts as busy, since that way works for every photo.
+
+Several steps go to ImagenHub as one request. `templateFor` saves them once as a template named `Imgh pro: ...` in the merchant's account, and each photo then uses it with its own prompt. This matters: a free plan has 20 requests a day, and four steps sent one by one would use four. When the account does not keep the steps, `collect.ts` sends them one by one instead, and the result and the price are the same. `endOf` in `tools.ts` says where a request has to end.
+
+A print file is the exception. `POST /batch/design/clone` and `/batch/design/redesign` take no label, so the shot keeps the id of its `task`. The file is too large for Shopify Files, so staff download it. The same goes for any other picture that Files does not take: it is `ready` without a `file`.
 
 ## Data
 
@@ -57,7 +71,7 @@ A run is one metaobject of the type `$app:imgh-run`. `work` holds what was asked
 
 One record holds the whole run on purpose. Each call to the store waits, so 100 photos take about 10 calls this way and more than 600 with a record for each photo.
 
-ImagenHub is asked by label, not by id: every request carries `run` and `shot`, and `problem` for the team that reads the numbers. A function that stops half way loses nothing, since `check` finds the images by their labels. Steps that go one by one are labelled `a1`, `a1.1`, `a1.2` and so on, and the run is kept before a next step is sent, so a stop never pays twice.
+ImagenHub is asked by label, not by id: every request carries `run` and `shot`, and `problem` for the team that reads the numbers. A function that stops half way loses nothing, since `check` finds the images by their labels. When a photo takes more than one request, the next ones are labelled with their step: `a1`, `a1.3`, `a1.5`. The run is kept before a next step is sent, so a stop never pays twice. Pictures that a later step needs are in `kept`.
 
 `imgh` is the `resource_prefix`. If the app has another one, write that in every file that holds `imgh`.
 
@@ -65,7 +79,7 @@ ImagenHub is asked by label, not by id: every request carries `run` and `shot`, 
 
 - Nothing goes on a product before staff press Add.
 - Opening a page never spends credits. Only `start`, `generate` and `arrived` begin something. `check` and `sweep` only finish what was begun.
-- Show the price before the press. It comes from `priceOf`, never from a number in the text.
+- Show the price before the press. It comes from `priceOf`, never from a number in the text, and only after the page has looked at the photo.
 - Never write the key in a file or ask for it in the chat. The merchant adds it with Add key when they review the draft.
 - Call ImagenHub only from a function. Every input is `{ "type": "...", "content": ... }`, with the type from the model's own schema: `string`, `integer`, `number`, `boolean`, and `image` for photos. Only the inputs saved in a template are plain values.
 - An image from the API is gone after 7 days. `check` and `sweep` save it in Files long before that.

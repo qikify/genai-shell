@@ -24,7 +24,17 @@ export interface Row {
 }
 
 type Call =
-  "looks" | "generate" | "attach" | "start" | "check" | "settle" | "automatic" | "look" | "key" | "colors";
+  | "looks"
+  | "generate"
+  | "attach"
+  | "start"
+  | "check"
+  | "settle"
+  | "automatic"
+  | "look"
+  | "key"
+  | "colors"
+  | "used";
 
 export const inDraft = () => shopify.route(APP).includes("/drafts/");
 
@@ -87,14 +97,6 @@ export function Problem({ error }: { error: unknown }) {
       </div>
     </s-banner>
   );
-}
-
-// How wide and tall a photo is. A small copy has the same shape.
-export async function measure(url: string): Promise<{ wide: number; tall: number }> {
-  const image = new (globalThis as any).Image();
-  image.src = sized(url, 200);
-  await image.decode();
-  return { wide: image.naturalWidth, tall: image.naturalHeight };
 }
 
 interface Upload {

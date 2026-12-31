@@ -1,4 +1,4 @@
-import { MODELS, START, type Quality } from "./models";
+import { MODELS, START, type Quality, type Shape } from "./models";
 
 export interface Given {
   type: string;
@@ -13,6 +13,10 @@ export interface Step {
   credits: number;
   // What it does, for the name of the template that holds it.
   said: string;
+  // The step whose picture it works on, when that is not the one right before it.
+  on?: number;
+  // The step whose picture goes behind it.
+  behind?: number;
 }
 
 export const text = (content: string): Given => ({ type: "string", content });
@@ -31,12 +35,12 @@ const edit = (said: string, credits: number, inputs: Inputs): Step => ({
   said,
 });
 
-const cutOut: Step = {
+const cutOut = (light = false): Step => ({
   model: "imagenhub/remove-background",
   inputs: {},
-  credits: 2,
+  credits: light ? 1 : 2,
   said: "clear background",
-};
+});
 
 const sharpen: Step = { model: "imagenhub/upscaler", inputs: {}, credits: 5, said: "4 times larger" };
 
@@ -57,11 +61,12 @@ const fill = (color: string) =>
     background_color: text(color),
   });
 
-const shadow = edit("soft shadow", 2, {
-  action: text("add_shadow"),
-  output_mode: text("composite"),
-  intensity: amount(50),
-});
+const shade = (said: string, output: "composite" | "layer") =>
+  edit(said, 2, { action: text("add_shadow"), output_mode: text(output), intensity: amount(50) });
+
+const shadow = shade("soft shadow", "composite");
+const onlyShadow = shade("only the shadow", "layer");
+const onPicture = edit("on its shadow", 2, { action: text("change_background") });
 
 const PAINTER = MODELS.find((entry) => entry.id === "nano-banana-3") ?? MODELS[0];
 
@@ -76,6 +81,20 @@ export function draw(ratio: string, quality: Quality = "medium"): Step {
   };
 }
 
+const WRITER = MODELS.find((entry) => entry.id === "gpt-image-2.6-flare") ?? PAINTER;
+
+// A picture with words in it, from a product photo or from nothing.
+export function letter(shape: Shape, withPhoto: boolean, quality: Quality): Step {
+  const run = withPhoto ? WRITER.edit : (WRITER.make ?? WRITER.edit);
+  const choices = { ...START, shape, resolution: "2K" as const, quality };
+  return {
+    model: run.name,
+    inputs: given(run.inputs(choices)),
+    credits: run.credits(choices),
+    said: `${WRITER.label} 2K ${shape.replace(":", " by ")} ${quality}`,
+  };
+}
+
 const RATIOS = ["1:1", "4:5", "3:4", "2:3", "9:16", "5:4", "4:3", "3:2", "16:9"];
 
 export function nearestRatio(wide?: number, tall?: number): string {
@@ -87,26 +106,28 @@ export function nearestRatio(wide?: number, tall?: number): string {
   return RATIOS.reduce((best, ratio) => (off(ratio) < off(best) ? ratio : best));
 }
 
-export type Back = "smart" | "white" | "shadow" | "color" | "clear";
+export type Back = "white" | "color" | "clear";
+export type Shadow = "auto" | "yes" | "no";
 export type Size = "same" | "square" | "portrait" | "landscape";
 
 export interface Finish {
   back: Back;
   color: string;
+  shadow: Shadow;
   size: Size;
   margin: number;
 }
 
 export const BACKS: { value: Back; label: string; note: string }[] = [
-  {
-    value: "smart",
-    label: "White",
-    note: "With a soft shadow under products that stand, such as bags, shoes and mugs",
-  },
-  { value: "white", label: "Plain white", note: "No shadow, for marketplaces" },
-  { value: "shadow", label: "White with a soft shadow", note: "Under every product" },
+  { value: "white", label: "White", note: "What most stores and marketplaces use" },
   { value: "color", label: "My color", note: "The same color behind every product" },
   { value: "clear", label: "Clear", note: "Only the product, see-through behind" },
+];
+
+export const SHADOWS: { value: Shadow; label: string; note: string }[] = [
+  { value: "auto", label: "Under what stands", note: "Bags, shoes and mugs get one, a T-shirt does not" },
+  { value: "yes", label: "Under every product", note: "A soft one" },
+  { value: "no", label: "None", note: "What marketplaces ask for" },
 ];
 
 export const SIZES: Record<
@@ -130,22 +151,83 @@ const LYING =
 export const standsUp = (title: string, type: string) =>
   STANDING.test(`${type} ${title}`) && !LYING.test(`${type} ${title}`);
 
-function behind({ back, color }: Finish, stands: boolean): Step[] {
-  if (back === "clear") return [];
-  if (back === "color") return [fill(color)];
-  return back === "shadow" || (back === "smart" && stands) ? [shadow] : [fill("#FFFFFF")];
+export const shaded = ({ back, shadow }: Finish, stands = false) =>
+  back !== "clear" && (shadow === "yes" || (shadow === "auto" && stands));
+
+// Sets the product that `steps` leave on its own on the background.
+function onBack(steps: Step[], finish: Finish, stands: boolean): Step[] {
+  const alone = steps.length - 1;
+  if (finish.back === "clear") return steps;
+  const color = finish.back === "color" ? finish.color : "#FFFFFF";
+  if (!shaded(finish, stands)) return [...steps, fill(color)];
+  if (finish.back === "white") return [...steps, shadow];
+  // ImagenHub sets a shadow on white only. On a color it is made apart, and the product goes on top.
+  return [...steps, onlyShadow, fill(color), { ...onPicture, on: alone, behind: alone + 2 }];
 }
 
-export function finishSteps(finish: Finish, stands = false): Step[] {
-  const last = behind(finish, stands);
-  if (finish.size === "same") return last.length === 0 || last[0] === shadow ? [cutOut, ...last] : last;
+// On a large square a photo below this comes out blurry.
+const SMALL = 800;
+
+export const isSmall = (wide: number, tall: number) => Math.max(wide, tall) < SMALL;
+
+export interface Seen {
+  stands?: boolean;
+  // The background is not one plain color, so there may be a table or a shelf in it.
+  busy?: boolean;
+  // Small enough to cost less when it is cut out.
+  light?: boolean;
+}
+
+// ImagenHub cuts out a photo of up to 1.1 megapixels for 1 credit, and a larger one for 2.
+const LIGHT = 1_100_000;
+
+export const isLight = (wide: number, tall: number) => wide * tall <= LIGHT;
+
+// The width from which a photo of this shape is too large for that.
+export const heavyFrom = (wide: number, tall: number) => Math.ceil(Math.sqrt((LIGHT * wide) / tall)) + 1;
+
+export function finishSteps(finish: Finish, { stands = false, busy = false, light }: Seen = {}): Step[] {
+  if (finish.size === "same") {
+    const cut = busy || finish.back === "clear" || shaded(finish, stands);
+    return cut
+      ? onBack([cutOut(light)], finish, stands)
+      : [fill(finish.back === "color" ? finish.color : "#FFFFFF")];
+  }
   const { width, height } = SIZES[finish.size];
-  return [center(0), resize(width, height), center(finish.margin), ...last];
+  // Centering keeps what the product stands on, and the cut-out does not. Its faint edges have to go on
+  // white first, or they count as product and it ends up small in a corner.
+  const alone = busy
+    ? [cutOut(light), resize(width, height), fill("#FFFFFF"), center(finish.margin)]
+    : [center(0), resize(width, height), center(finish.margin)];
+  return onBack(alone, finish, stands);
 }
 
-// After a picture that was just drawn as a large square, the first two steps have nothing left to do.
-export const tidySteps = (finish: Finish, stands = false): Step[] =>
-  finishSteps(finish, stands).slice(finish.size === "square" ? 2 : 0);
+// The same after a picture that was just drawn as a large square on a plain background.
+export function tidySteps(first: Step, finish: Finish, stands = false): Step[] {
+  if (finish.size === "same")
+    return finish.back === "clear" || shaded(finish, stands)
+      ? onBack([first, cutOut()], finish, stands)
+      : onBack([first], finish, stands);
+  const { width, height } = SIZES[finish.size];
+  const shaped = finish.size === "square" ? [] : [center(0), resize(width, height)];
+  return onBack([first, ...shaped, center(finish.margin)], finish, stands);
+}
+
+// Steps go to ImagenHub in as few requests as possible. One request gives back its last picture only, so it
+// ends where a later step needs the picture in between.
+export function endOf(steps: Step[], from: number): number {
+  const needed = steps.flatMap(({ on, behind }, index) =>
+    on === undefined && behind === undefined ? [] : [on ?? -1, behind ?? -1, index - 1],
+  );
+  for (let at = from; at < steps.length; at++) if (needed.includes(at)) return at;
+  return Math.max(from, steps.length - 1);
+}
+
+export function requestsFor(steps: Step[]): number {
+  let count = 0;
+  for (let at = 0; at < steps.length; at = endOf(steps, at) + 1) count++;
+  return Math.max(1, count);
+}
 
 export const sharpenSteps = (): Step[] => [sharpen];
 
@@ -153,9 +235,12 @@ export const priceOfSteps = (steps: Step[]) => steps.reduce((sum, step) => sum +
 
 export function readFinish(raw: any): Finish {
   const margin = Number(raw?.margin ?? 8);
+  // Looks from the first version had the shadow in the background.
+  const before: Record<string, Shadow> = { shadow: "yes", smart: "auto" };
   return {
     back: BACKS.find((entry) => entry.value === raw?.back)?.value ?? "white",
     color: isColor(raw?.color) ? raw.color : "#FFFFFF",
+    shadow: SHADOWS.find((entry) => entry.value === raw?.shadow)?.value ?? before[raw?.back] ?? "no",
     size: Object.hasOwn(SIZES, raw?.size) ? raw.size : "same",
     margin: margin >= 0 && margin <= 40 ? margin : 8,
   };
@@ -167,6 +252,6 @@ export type Fix = "white" | "clear" | "color" | "sharpen";
 export const FIXES: Record<Fix, { name: string; step: (color: string) => Step }> = {
   white: { name: "White background", step: () => fill("#FFFFFF") },
   color: { name: "One color behind", step: fill },
-  clear: { name: "Clear background", step: () => cutOut },
+  clear: { name: "Clear background", step: () => cutOut() },
   sharpen: { name: "Bigger and sharper", step: () => sharpen },
 };

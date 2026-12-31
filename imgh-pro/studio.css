@@ -2,6 +2,10 @@
   gap: 28px;
 }
 
+.stack.near {
+  gap: 10px;
+}
+
 .looks {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -107,6 +111,15 @@
 }
 
 .sides.large img {
+  border-radius: 12px;
+}
+
+.sides.whole {
+  grid-template-columns: 1fr;
+}
+
+.sides.whole img {
+  aspect-ratio: 2;
   border-radius: 12px;
 }
 
@@ -268,6 +281,14 @@
   border: solid #fff;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
+}
+
+.alone .picture {
+  aspect-ratio: auto;
+}
+
+.alone .picture.center {
+  aspect-ratio: 16 / 9;
 }
 
 .pair.close {

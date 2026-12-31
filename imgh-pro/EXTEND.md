@@ -13,7 +13,7 @@ Most wishes are one more entry in `problems.ts`:
 1. Say in two sentences what you will add and what one photo costs. Wait for a yes.
 2. Add the entry to `PROBLEMS` with a title in the merchant's own words, and its recipe to `recipeOf`. The merchant must not have to write a prompt, so the recipe holds all of it. Questions get options and a usual answer.
 3. Keep the product as it is: end the prompt with `KEEP`, as the other recipes do.
-4. To set the product on their background, end with `tidySteps`. To only cut it out, use `finishSteps`: that is cheaper and does not redraw the product.
+4. To only cut the product out, use `finishSteps`: that is cheaper and does not redraw it. To draw first and then set the product on their background, use `tidySteps`.
 5. Add its picture to `assets/` and to `examples.tsx`. With no picture of a real result, use the nearest one there and say so.
 6. The price comes from the steps by itself. Never write a price by hand.
 

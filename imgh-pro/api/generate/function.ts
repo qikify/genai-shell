@@ -42,7 +42,9 @@ export default {
       if (body.tool === "words") return Response.json(await makeOne(key, wordsBody(body, urls)));
       if (urls.length === 0) throw new Refused("Choose a photo first.", 422);
       const steps =
-        body.tool === "sharpen" ? sharpenSteps() : finishSteps(readFinish(body.finish), body.stands === true);
+        body.tool === "sharpen"
+          ? sharpenSteps()
+          : finishSteps(readFinish(body.finish), { stands: body.stands === true, busy: body.busy === true });
       return Response.json(await makeSteps(key, urls[0], steps));
     } catch (error) {
       if (error instanceof Refused) return answerFor(error);

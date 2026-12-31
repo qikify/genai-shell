@@ -19,9 +19,10 @@ Change only these lines of `settings.ts`:
 
 | Line | What to write |
 |---|---|
-| `look.back` | `"smart"` is white, with a soft shadow under products that stand. `"white"` is white with no shadow, for marketplaces. `"shadow"` puts a shadow under every product. `"color"` uses `look.color`. `"clear"` is see-through. |
+| `look.back` | `"white"`, `"color"` with `look.color`, or `"clear"` for see-through. |
 | `look.color` | Their color as `#RRGGBB`, only with `"color"`. |
-| `look.size` | `"square"`, `"portrait"` or `"landscape"`: the shape most of their main photos have. |
+| `look.shadow` | `"auto"` puts a soft shadow under products that stand, such as bags, shoes and mugs. `"yes"` puts it under every product, `"no"` under none. |
+| `look.size` | Leave it at `"square"`: the app then takes the shape that most of their main photos have. Write `"portrait"` or `"landscape"` only when they ask for it. |
 | `look.margin` | `8` for a store. `5` when the product should fill the frame. |
 | `hidden` | Problems this store cannot have, by their name in `problems.ts`. No print on demand: `["print", "design", "art"]`. |
 | `pinned` | Up to six of their own templates, the most used first: `{ kind: "template", id: "...", name: "...", about: "..." }`. Leave out every template whose model name starts with `openai/gpt-image-1`: OpenAI has switched those models off. |
@@ -34,6 +35,6 @@ Once staff change the look in the app, their choice counts and `look` is no long
 
 ## 4. Say at the end
 
-What you set and why, in two sentences. Then what fixing the main photo of every product would cost: products times the credits on the card, next to the credits they have.
+What you set and why, in two sentences. Then what fixing the main photo of every product would cost, as a range: products times the lowest and the highest credits on the card, next to the credits they have.
 
 Never ask for the API key. The merchant adds it with Add key when they review the draft.

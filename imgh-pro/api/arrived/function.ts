@@ -1,7 +1,7 @@
 import { send } from "../../imagenhub";
 import { keepRun } from "../../records";
 import { settings } from "../../settings";
-import { standsUp } from "../../tools";
+import { isLight, isSmall, standsUp } from "../../tools";
 import { MOST_A_DAY, readWork, runsAlone, shotFor, type Run, type Work } from "../../work";
 
 export const callable = false;
@@ -102,7 +102,11 @@ export default {
       if (!image?.url) throw new shopify.durable.TransientError("No photo yet", { retryAfterMs: 30000 });
       const title = String(product.title);
       const stands = standsUp(title, String(product.productType ?? ""));
-      return { photo: String(image.url), asked: { title, stands, wide: image.width, tall: image.height } };
+      const { width: wide, height: tall } = image;
+      // Nobody has looked at this photo, so it gets the way that also works on a table or a shelf.
+      const known = { busy: true, small: isSmall(wide, tall), light: isLight(wide, tall) };
+      const asked = { title, stands, ...known, wide, tall };
+      return { photo: String(image.url), asked };
     });
 
     if (!(await shopify.durable.step("claim", () => claim(id)))) return Response.json({ skipped: true });

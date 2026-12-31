@@ -1,32 +1,33 @@
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { NewProducts } from "./automatic";
+import { isBusy, lookAtAll, seenOf } from "./checkup";
 import { Example } from "./examples";
 import { FinishFields } from "./finish";
 import { EVERY, useGoods } from "./goods";
 import { keepLook, sayLook } from "./look";
 import { detailsOf, Fields, LookPicture, Styles, type Details } from "./looks";
 import { mix, Picks, type Pick } from "./picks";
-import {
-  call,
-  credits,
-  inDraft,
-  many,
-  measure,
-  Problem,
-  SettingRow,
-  Shown,
-  sized,
-  useUploads,
-} from "./parts";
-import { draws, followsPhoto, problemOf, type Asked, type Option, type Solve } from "./problems";
+import { call, credits, inDraft, many, Problem, SettingRow, Shown, sized, useUploads } from "./parts";
+import { draws, isAlone, problemOf, type Asked, type Option, type Solve } from "./problems";
 import { Compare, groupByRun, Results, type Entry } from "./results";
 import { decide, start, trouble } from "./runs";
 import { FREE_A_DAY, freePlan, Setup } from "./setup";
 import { settings } from "./settings";
 import { standsUp, type Finish } from "./tools";
 import type { Store } from "./view";
-import { MOST, OWN_WORDS, priceOf, sameWork, shotFor, type Run, type Work } from "./work";
+import {
+  isBanner,
+  isPrint,
+  MOST,
+  OWN_WORDS,
+  priceOf,
+  sameWork,
+  shotFor,
+  turnsOf,
+  type Run,
+  type Work,
+} from "./work";
 import { WordsForm } from "./words";
 
 export interface Job {
@@ -48,7 +49,17 @@ const TRY = 3;
 const MOST_COLORS = 3;
 const OWN = "own";
 
+// A banner can do without a product.
+const NOTHING: Pick = { id: "nothing", product: "", title: "", type: "", photos: [""] };
+
 const again = (value: string): Option => ({ value, label: value, words: value });
+
+// Staff know before they pay that AI draws a photo instead of only cutting it out.
+function sayRedrawn(count: number, all: number) {
+  const [them, are] = count === 1 ? ["it", "is"] : ["them", "are"];
+  const which = count < all ? `${count} of these` : count === 1 ? "This photo" : "These photos";
+  return `${which} ${are} too small to enlarge, so AI draws ${them} again, large and sharp. Compare the details before you add ${them}.`;
+}
 
 export default function Doing({
   store,
@@ -69,7 +80,8 @@ export default function Doing({
   const work = useSignal(job.work);
   const details = useSignal<Details | null>(null);
   const picks = useSignal(job.picks);
-  const view = useSignal<"job" | "photos">(job.picks.length > 0 ? "job" : "photos");
+  const banner = job.work !== null && isBanner(job.work);
+  const view = useSignal<"job" | "photos">(job.picks.length > 0 || banner ? "job" : "photos");
   const answers = useSignal<string[] | null>(null);
   const colors = useSignal<string[]>([]);
   const own = useSignal("");
@@ -86,7 +98,8 @@ export default function Doing({
   const solve = now?.kind === "solve" ? now : null;
   const about = solve ? problemOf(solve.id) : null;
   const art = job.work === null;
-  const picked = picks.value;
+  const picked = banner && picks.value.length === 0 ? [NOTHING] : picks.value;
+  const bare = picked[0] === NOTHING;
   const most = Math.min(settings.most, MOST);
 
   const id = now && "id" in now ? now.id : "";
@@ -144,12 +157,30 @@ export default function Doing({
     : [""];
 
   const photosOf = (pick: Pick) => (every.value ? pick.photos : pick.photos.slice(0, 1));
+  const seen = (photo: string) => seenOf(uploads.view(photo) || photo);
   const wanted: Wanted[] = picked.flatMap((pick) =>
     photosOf(pick).flatMap((photo) => {
-      const stands = standsUp(pick.title, pick.product ? pick.type : "");
-      return parts.map((part) => ({ pick, photo, asked: { title: pick.title, part, stands } }));
+      // An upload has no name to go by, and a soft shadow suits most things.
+      const stands = pick.product ? standsUp(pick.title, pick.type) : true;
+      const found = seen(photo);
+      const known = found
+        ? { busy: isBusy(found), small: found.small, light: found.light, wide: found.wide, tall: found.tall }
+        : { busy: true };
+      return parts.map((part) => ({
+        pick,
+        photo,
+        asked: { title: pick.title, part, stands, bare, ...known },
+      }));
     }),
   );
+
+  // What a photo needs, and so its price, depends on the photo. The page looks before it says a price.
+  const looks = now !== null && !bare && (now.kind === "words" || (solve !== null && !isPrint(solve)));
+  const photos = looks ? wanted.map(({ photo }) => uploads.view(photo)).filter(Boolean) : [];
+  useEffect(() => void lookAtAll(photos), [photos.join()]);
+  const unseen = looks && wanted.some(({ photo }) => seen(photo) === undefined);
+  // What does not go on a product by itself.
+  const homeOf = (pick: Pick) => (banner ? "" : pick.product);
   const all: Entry[] = runs
     .filter((run) => handles.value.includes(run.handle))
     .flatMap((run) => run.shots.map((shot) => ({ run, shot })));
@@ -161,7 +192,7 @@ export default function Doing({
         ({ pick, photo, asked }) =>
           !all.some(
             ({ shot }) =>
-              shot.product === pick.product &&
+              shot.product === homeOf(pick) &&
               shot.before === (uploads.view(photo) || photo) &&
               (shot.part ?? "") === asked.part,
           ),
@@ -196,11 +227,9 @@ export default function Doing({
     const old = changed ? groupByRun(entries) : [];
     try {
       const shots = await Promise.all(
-        some.map(async ({ pick, photo, asked }, index) => {
-          const before = await uploads.saved(photo);
-          const size = solve && followsPhoto(solve) ? await measure(before).catch(() => ({})) : {};
-          return shotFor(`a${index + 1}`, pick.product, before, { ...asked, ...size });
-        }),
+        some.map(async ({ pick, photo, asked }, index) =>
+          shotFor(`a${index + 1}`, homeOf(pick), await uploads.saved(photo), asked),
+        ),
       );
       const handle = await start(now, shots);
       handles.value = [...handles.value, handle];
@@ -237,8 +266,11 @@ export default function Doing({
     if (verb === "Make") return `Make ${many(count, about?.thing ?? "photo")}`;
     return count === 1 ? "Fix this photo" : `Fix these ${count}`;
   }
-  // The store's background, shape and margin matter where the product ends up alone, the shape alone in scenes.
-  const onLook = solve !== null && ["background", "match", "covered", "text", "creased"].includes(solve.id);
+  // The store's background, shape and margin matter where the product ends up alone.
+  const onLook = solve !== null && isAlone(solve.id) && solve.id !== "rejected";
+  const cuts = solve !== null && !draws(solve);
+  const redrawn = cuts && isAlone(solve.id) ? left.filter(({ asked }) => draws(solve, asked)).length : 0;
+  const turns = now ? left.reduce((sum, { asked }) => sum + turnsOf(now, asked), 0) : 0;
 
   return (
     <div class="room">
@@ -254,6 +286,7 @@ export default function Doing({
             uploads={uploads}
             picks={picks}
             most={most}
+            optional={banner}
             onNext={() => (view.value = "job")}
             onProblem={(error) => (problem.value = error)}
           />
@@ -273,22 +306,38 @@ export default function Doing({
               )
             )}
 
-            <div class="foot">
-              <span class="minis">
-                {picked.slice(0, 4).map((pick) => (
-                  <Shown
-                    key={pick.id}
-                    url={sized(uploads.view(pick.photos[0]), 120)}
-                    alt={pick.title}
-                    kind="mini"
-                  >
-                    <span class="mini blank" />
-                  </Shown>
-                ))}
-                {picked.length > 4 && <s-text color="subdued">{`+${picked.length - 4}`}</s-text>}
-              </span>
-              <s-button onClick={() => (view.value = "photos")}>Change photos</s-button>
-            </div>
+            {banner && solve && (
+              <s-text-field
+                label="What should it say?"
+                placeholder={about?.says}
+                value={solve.says ?? ""}
+                onInput={(event) => change({ says: event.currentTarget.value })}
+              />
+            )}
+
+            {bare ? (
+              <div class="foot">
+                <s-text color="subdued">No product on it</s-text>
+                <s-button onClick={() => (view.value = "photos")}>Show a product on it</s-button>
+              </div>
+            ) : (
+              <div class="foot">
+                <span class="minis">
+                  {picked.slice(0, 4).map((pick) => (
+                    <Shown
+                      key={pick.id}
+                      url={sized(uploads.view(pick.photos[0]), 120)}
+                      alt={pick.title}
+                      kind="mini"
+                    >
+                      <span class="mini blank" />
+                    </Shown>
+                  ))}
+                  {picked.length > 4 && <s-text color="subdued">{`+${picked.length - 4}`}</s-text>}
+                </span>
+                <s-button onClick={() => (view.value = "photos")}>Change photos</s-button>
+              </div>
+            )}
 
             {question?.several && (
               <div class="stack tight">
@@ -357,7 +406,7 @@ export default function Doing({
               />
             )}
 
-            {solve && draws(solve) && (
+            {solve && wanted.some(({ asked }) => draws(solve, asked)) && (
               <s-text-field
                 label="Anything to add? You can leave this empty"
                 placeholder={about?.hint}
@@ -401,17 +450,19 @@ export default function Doing({
               </s-banner>
             )}
 
-            <div class="stack tight">
+            <div class="stack near">
               {left.length > most && (
                 <s-text color="subdued">{`${left.length} photos, ${most} at most in one go`}</s-text>
               )}
-              {freePlan.value && left.length > FREE_A_DAY && (
+              {redrawn > 0 && <s-text color="subdued">{sayRedrawn(redrawn, left.length)}</s-text>}
+              {freePlan.value && turns > FREE_A_DAY && (
                 <s-text color="subdued">
                   {`A free ImagenHub plan makes ${FREE_A_DAY} images a day. The rest can follow tomorrow, or with a paid plan.`}
                 </s-text>
               )}
               {left.length === 0 && all.length > 0 ? (
-                entries.length > 0 && (
+                entries.length > 0 &&
+                !banner && (
                   <span class="buttons">
                     <s-button onClick={more}>Do more products</s-button>
                   </span>
@@ -420,24 +471,24 @@ export default function Doing({
                 <span class="buttons">
                   <s-button
                     variant="primary"
-                    loading={busy.value}
+                    loading={busy.value || unseen}
                     disabled={!ready}
                     onClick={() => launch(tries)}
                   >
                     {priced(`Try ${tries.length} first`, tries)}
                   </s-button>
                   <s-button
-                    disabled={!ready || busy.value || left.length > most}
+                    disabled={!ready || busy.value || unseen || left.length > most}
                     onClick={() => launch(left)}
                   >
-                    {priced(`Make all ${left.length}`, left)}
+                    {priced(`${verb} all ${left.length}`, left)}
                   </s-button>
                 </span>
               ) : (
                 <span class="buttons">
                   <s-button
                     variant="primary"
-                    loading={busy.value}
+                    loading={busy.value || unseen}
                     disabled={!ready || left.length > most}
                     onClick={() => launch(left)}
                   >
@@ -473,6 +524,7 @@ export default function Doing({
               <Results
                 entries={entries}
                 products={shelf.goods}
+                thing={about?.thing}
                 onAgain={(handle) => (handles.value = [...handles.value, handle])}
                 onAdded={(count) => (added.value += count)}
                 onProblem={(error) => (problem.value = error)}
@@ -493,7 +545,7 @@ export default function Doing({
                 .slice(0, TRY)
                 .map(({ pick, photo }) => (
                   <div class="stack tight" key={`${pick.id}${photo}`}>
-                    <s-text>{pick.title || "Your photo"}</s-text>
+                    {!bare && <s-text>{pick.title || "Your photo"}</s-text>}
                     <Compare before={uploads.view(photo)} count={parts.length} thing={about?.thing} />
                   </div>
                 ))

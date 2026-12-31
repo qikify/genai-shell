@@ -6,6 +6,7 @@ import {
   isColor,
   priceOfSteps,
   readFinish,
+  requestsFor,
   type Finish,
   type Fix,
   type Step,
@@ -46,9 +47,11 @@ export interface Shot extends Asked {
   credits: number;
   // The task of a print file, which takes no label.
   task?: string;
-  // Only when the steps go one by one: the one on its way, and when it was sent.
+  // Only when it takes more than one request: the step on its way, and when it was sent.
   step?: number;
   sent?: number;
+  // Pictures a later step needs, by the step that made them.
+  kept?: Record<number, string>;
 }
 
 export interface Run {
@@ -77,6 +80,10 @@ export const isUuid = (value: unknown): value is string => typeof value === "str
 export const isBusy = (shot: Shot) => shot.state === "making" || shot.state === "saving";
 
 export const isPrint = (work: Work) => work.kind === "solve" && work.id === "print";
+export const isBanner = (work: Work) => work.kind === "solve" && work.id === "banner";
+
+// How many requests ImagenHub gets for one photo.
+export const turnsOf = (work: Work, asked: Asked) => requestsFor(stepsOf(work, asked));
 
 // Needs no answer from staff, so it can also run for a new product.
 export const runsAlone = (work: Work) =>
@@ -96,6 +103,10 @@ export function readAsked(raw: any): Asked {
     title: String(raw?.title ?? "").slice(0, 120),
     ...(part && { part }),
     ...(raw?.stands === true && { stands: true }),
+    ...(raw?.busy === true && { busy: true }),
+    ...(raw?.light === true && { light: true }),
+    ...(raw?.small === true && { small: true }),
+    ...(raw?.bare === true && { bare: true }),
     ...(wide > 0 && tall > 0 && { wide, tall }),
   };
 }
@@ -117,7 +128,7 @@ export const modelOf = (id: string) => MODELS.find((entry) => entry.id === id) ?
 
 export function stepsOf(work: Work, asked: Asked): Step[] {
   if (work.kind === "solve") return recipeOf(work, asked).steps;
-  return work.kind === "match" ? finishSteps(work.finish, asked.stands) : [];
+  return work.kind === "match" ? finishSteps(work.finish, asked) : [];
 }
 
 // Null while ImagenHub has not told the price.
@@ -130,6 +141,8 @@ export function priceOf(work: Work, asked: Asked = { title: "" }): number | null
 }
 
 export function describe(work: Work, { title, part }: Asked): string {
+  if (work.kind === "solve" && work.id === "banner")
+    return [work.says || "Banner", title].filter(Boolean).join(", ");
   const answer = work.kind === "solve" && part ? (answerOf(work.id, part)?.label ?? part) : "";
   return [title, answer].filter(Boolean).join(", ");
 }
@@ -140,12 +153,18 @@ export function readWork(raw: any): Work | null {
     const more = String(raw.more ?? "")
       .trim()
       .slice(0, 500);
+    // Quotes would end the words early in the prompt.
+    const says = String(raw.says ?? "")
+      .replace(/["“”\s]+/g, " ")
+      .trim()
+      .slice(0, 120);
     return {
       kind: "solve",
       id: raw.id,
       name: problemOf(raw.id).name,
       finish: raw.id === "match" && finish.size === "same" ? { ...finish, size: "square" } : finish,
       more,
+      ...(says && { says }),
       other: raw.other === true,
       careful: raw.careful === true,
     };

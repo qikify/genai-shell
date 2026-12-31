@@ -1,4 +1,4 @@
-import { BACKS, SIZES, type Back, type Finish, type Size } from "./tools";
+import { BACKS, SHADOWS, SIZES, type Back, type Finish, type Shadow, type Size } from "./tools";
 
 export function FinishFields({
   finish,
@@ -30,6 +30,20 @@ export function FinishFields({
           value={finish.color}
           onChange={(event) => set({ color: event.currentTarget.value.slice(0, 7) })}
         />
+      )}
+      {finish.back !== "clear" && (
+        <s-select
+          label="Shadow"
+          details={SHADOWS.find((entry) => entry.value === finish.shadow)?.note}
+          value={finish.shadow}
+          onChange={(event) => set({ shadow: event.currentTarget.value as Shadow })}
+        >
+          {SHADOWS.map((entry) => (
+            <s-option key={entry.value} value={entry.value}>
+              {entry.label}
+            </s-option>
+          ))}
+        </s-select>
       )}
       <s-select
         label="Shape"
